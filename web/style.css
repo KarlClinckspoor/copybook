@@ -9,6 +9,8 @@
   background: var(--paper);
 }
 body { margin: 0; }
+/* The page hides things with the hidden attribute; keep a display rule from showing them anyway. */
+[hidden] { display: none !important; }
 header, footer { padding: 0.8rem 1.5rem; }
 header h1 { margin: 0; font-size: 1.5rem; font-weight: 600; }
 header p, footer p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; }
@@ -33,8 +35,11 @@ details.more summary { cursor: pointer; color: var(--muted); font-size: 0.85rem;
 #status.error { color: var(--accent); }
 #downloads { padding-left: 1.1rem; }
 #log { white-space: pre-wrap; font-size: 0.8rem; max-height: 12rem; overflow: auto; }
-#preview-pane { position: relative; border: 1px solid var(--line); border-radius: 0.4rem; background: #eeede8; min-height: 60vh; }
-#preview { width: 100%; height: 100%; min-height: 60vh; border: 0; display: none; }
+/* The preview stays in view, one screen tall, while the form scrolls past it, so the
+   PDF viewer gets the mouse wheel and its toolbar stays on screen. */
+#preview-pane { position: sticky; top: 0.75rem; align-self: start; height: calc(100vh - 1.5rem); border: 1px solid var(--line); border-radius: 0.4rem; background: #eeede8; overflow: hidden; }
+@media (max-width: 50rem) { #preview-pane { position: relative; top: auto; height: 85vh; } }
+#preview { display: none; width: 100%; height: 100%; border: 0; }
 #preview-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); margin: 0; }
 .field textarea { grid-column: 1 / -1; width: 100%; box-sizing: border-box; padding: 0.3rem; font: inherit; font-size: 1.05rem; resize: vertical; }
 .file-button { grid-column: 1 / -1; justify-self: start; font-size: 0.85rem; color: var(--accent); cursor: pointer; text-decoration: underline; }
