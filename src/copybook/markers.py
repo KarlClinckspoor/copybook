@@ -20,9 +20,10 @@ parity.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import cache
 from importlib import resources
 from pathlib import Path
@@ -60,6 +61,17 @@ def side(page_index: int) -> str:
 
 def new_book_id() -> str:
     return secrets.token_hex(4)
+
+
+def build_time() -> datetime:
+    """Now, or ``SOURCE_DATE_EPOCH`` (UTC) when set, for repeatable builds."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch:
+        try:
+            return datetime.fromtimestamp(int(epoch), tz=timezone.utc)
+        except ValueError:
+            raise CopybookError(f"SOURCE_DATE_EPOCH must be a whole number of seconds, got {epoch!r}") from None
+    return datetime.now().astimezone()
 
 
 @dataclass(frozen=True)
@@ -248,6 +260,18 @@ def write_sidecar(
     grid_pages: list[dict],
     has_cover: bool,
 ) -> Path:
+    """Write :func:`sidecar_json` to ``path``."""
+    path.write_text(sidecar_json(header, layout, total_pages, grid_pages, has_cover), encoding="utf-8")
+    return path
+
+
+def sidecar_json(
+    header: dict,
+    layout: MarkerLayout,
+    total_pages: int,
+    grid_pages: list[dict],
+    has_cover: bool,
+) -> str:
     """Describe every physical page. Grid pages are the last ``len(grid_pages)`` pages."""
     first_grid = total_pages - len(grid_pages)
     if first_grid < 0:
@@ -266,7 +290,7 @@ def write_sidecar(
         "schema_version": 1,
         **header,
         "generator": f"copybook {__version__}",
-        "created": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "created": build_time().isoformat(timespec="seconds"),
         "page_size_mm": [layout.width, layout.height],
         "marker": {
             "dictionary": DICTIONARY,
@@ -276,5 +300,4 @@ def write_sidecar(
         },
         "pages": pages,
     }
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    return path
+    return json.dumps(data, ensure_ascii=False, indent=1)

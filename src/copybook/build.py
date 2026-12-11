@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -15,7 +14,7 @@ from copybook.layouts.common import Cover, GlyphPainter
 from copybook.layouts.dense import dense_document
 from copybook.layouts.practice import practice_document
 from copybook.layouts.rows import rows_document
-from copybook.markers import MarkerLayout, new_book_id, qr_payload, sidecar_path, write_sidecar
+from copybook.markers import MarkerLayout, build_time, new_book_id, qr_payload, sidecar_path, write_sidecar
 from copybook.settings import (
     ContentSettings,
     GlyphSettings,
@@ -45,7 +44,7 @@ class _Book:
         if markers.book_qr:
             pattern = PATTERN_NAMES[grid.pattern]
             title = markers.title or DEFAULT_TITLES[kind].format(pattern=pattern)
-            subtitle = f"{pattern} · {grid.cell:g} mm · {detail}{date.today().isoformat()}"
+            subtitle = f"{pattern} · {grid.cell:g} mm · {detail}{build_time().date().isoformat()}"
             self.cover = Cover(title, subtitle, qr_payload(self.book_id, grid.pattern, grid.cell))
 
     def sidecar_header(self, grid: GridSettings, glyphs: GlyphSettings | None, actual_cell: float) -> dict:
