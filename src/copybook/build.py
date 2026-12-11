@@ -77,11 +77,10 @@ class _Book:
 def render_document(doc: Document, engine: str = "tex", build_dir: Path | None = None) -> bytes:
     """The finished PDF for ``doc``, from XeLaTeX or from the built-in PDF writer."""
     if engine == "pdf":
-        from copybook.fonts import Font, find_font
+        from copybook.fonts import cjk_source
         from copybook.pdf import render_pdf
 
-        ref = find_font(doc.font)
-        return render_pdf(doc, Font(ref.path, ref.number, name=doc.font))
+        return render_pdf(doc, cjk_source(doc.font))
     if engine != "tex":
         raise CopybookError(f"Unknown engine {engine!r} (use tex or pdf)")
     build_dir = Path(build_dir or "output/build")

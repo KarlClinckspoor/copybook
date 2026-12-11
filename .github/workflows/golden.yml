@@ -41,3 +41,26 @@ jobs:
         with:
           name: golden-diff
           path: output/golden
+
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache pinned downloads (Pyodide, wheels, fonts)
+        uses: actions/cache@v4
+        with:
+          path: .cache/web
+          key: web-${{ hashFiles('tools/build_web.py', 'uv.lock') }}
+
+      - name: Build the site
+        run: uv run python tools/build_web.py
+
+      - name: Pyodide gives the same files as native Python
+        run: uv run pytest tests/web tests/test_web.py -q

@@ -13,10 +13,12 @@ running heads, the cover, rows labels and the index:
 
 from __future__ import annotations
 
+import bisect
 import io
 import os
 import sys
 import unicodedata
+import zlib
 from dataclasses import dataclass, field
 from functools import cache
 from importlib import resources
@@ -287,6 +289,73 @@ def find_font(font: str) -> FontRef:
 
 
 # ---------------------------------------------------------------------------
+# Fonts split into pieces, and fonts registered by name (the web app)
+# ---------------------------------------------------------------------------
+
+
+class FontPieces:
+    """A big CJK font cut by code point into small fonts, loaded only when a character needs one.
+
+    ``index`` is the ``index.json`` written by ``tools/build_web.py``: the
+    ranges of code points each piece covers. ``load(name)`` returns a piece's
+    bytes (zlib-compressed TrueType); in the browser it fetches the file.
+    Every piece keeps the font's units per em, metrics and ``.notdef``, so a
+    page may draw from several pieces as if from one font.
+    """
+
+    def __init__(self, index: dict, load, name: str = ""):
+        self.name = name or index.get("name", "font")
+        self.ranges = [(first, last, file) for first, last, file in index["pieces"]]
+        self._starts = [first for first, _, _ in self.ranges]
+        self._load = load
+        self._fonts: dict[str, Font] = {}
+
+    def _piece(self, file: str) -> Font:
+        font = self._fonts.get(file)
+        if font is None:
+            data = self._load(file)
+            if data[:2] == b"\x78\xda" or file.endswith(".z"):
+                data = zlib.decompress(data)
+            font = self._fonts[file] = Font(data, name=f"{self.name}/{file}")
+        return font
+
+    def font_for(self, ch: str) -> Font | None:
+        cp = ord(ch)
+        i = bisect.bisect_right(self._starts, cp) - 1
+        if i < 0 or cp > self.ranges[i][1]:
+            return None
+        font = self._piece(self.ranges[i][2])
+        return font if font.glyph(ch) is not None else None
+
+    def notdef_font(self) -> Font:
+        return self._piece(self.ranges[0][2])
+
+
+_REGISTERED: dict[str, object] = {}
+
+
+def register_font(name: str, source) -> None:
+    """Make ``source`` (a :class:`Font`, :class:`FontPieces` or a function returning one) the font called ``name``."""
+    _REGISTERED[name.strip().lower()] = source
+
+
+def cjk_source(name: str):
+    """What the PDF engine draws Chinese text with: a registered font, or a font file found by name.
+
+    The file is opened only when a page needs a Chinese character.
+    """
+    registered = _REGISTERED.get(name.strip().lower())
+    if registered is not None:
+        return registered
+
+    def load() -> Font:
+        ref = find_font(name)
+        return Font(ref.path, ref.number, name=name)
+
+    return load
+
+
+# ---------------------------------------------------------------------------
 # Text shaping
 # ---------------------------------------------------------------------------
 
@@ -345,9 +414,30 @@ class Line:
 class TextShaper:
     """Lays out one line of mixed Latin / CJK text at a given size."""
 
-    def __init__(self, cjk: Font):
-        self.cjk = cjk
+    def __init__(self, cjk):
+        """``cjk``: a :class:`Font`, a :class:`FontPieces`, or a function returning one (called when first needed)."""
+        self._cjk_source = cjk
         self.missing: set[str] = set()  # characters the CJK font does not have
+
+    @property
+    def cjk(self):
+        if callable(self._cjk_source) and not isinstance(self._cjk_source, (Font, FontPieces)):
+            self._cjk_source = self._cjk_source()
+        return self._cjk_source
+
+    def cjk_glyph(self, ch: str) -> tuple[Font, str] | None:
+        """The font and glyph that draw ``ch``, or None when the CJK font lacks it."""
+        src = self.cjk
+        font = src.font_for(ch) if isinstance(src, FontPieces) else src
+        if font is None:
+            return None
+        glyph = font.glyph(ch)
+        return (font, glyph) if glyph is not None else None
+
+    def notdef(self) -> tuple[Font, str]:
+        src = self.cjk
+        font = src.notdef_font() if isinstance(src, FontPieces) else src
+        return font, font.tt.getGlyphOrder()[0]
 
     def latin_word(self, text: str, size: float, font: Font | None = None, ink: float = 100.0) -> Line:
         font = font or latin_modern_for(size)
@@ -363,11 +453,11 @@ class TextShaper:
                 base, marks = decomposed[0], decomposed[1:]
                 glyph = font.glyph(base)
                 if glyph is None:
-                    glyph = self.cjk.glyph(ch)
-                    if glyph is not None:
-                        sub = Line([PlacedGlyph(self.cjk, glyph, x, size, ink)], self.cjk.advance(glyph) * size / self.cjk.upem)
-                        line.glyphs += sub.glyphs
-                        x += sub.width
+                    found = self.cjk_glyph(ch)
+                    if found is not None:
+                        cf, cg = found
+                        line.glyphs.append(PlacedGlyph(cf, cg, x, size, ink))
+                        x += cf.advance(cg) * size / cf.upem
                     prev = None
                     continue
                 if prev is not None:
@@ -402,11 +492,12 @@ class TextShaper:
         return font.glyph(mark) or font.glyph(spacing.get(mark, mark))
 
     def cjk_char(self, ch: str, size: float, ink: float = 100.0) -> Line:
-        glyph = self.cjk.glyph(ch)
-        if glyph is None:  # like XeTeX: the font's .notdef box ("Missing character" in its log)
+        found = self.cjk_glyph(ch)
+        if found is None:  # like XeTeX: the font's .notdef box ("Missing character" in its log)
             self.missing.add(ch)
-            glyph = self.cjk.tt.getGlyphOrder()[0]
-        return Line([PlacedGlyph(self.cjk, glyph, 0.0, size, ink)], self.cjk.advance(glyph) * size / self.cjk.upem)
+            found = self.notdef()
+        font, glyph = found
+        return Line([PlacedGlyph(font, glyph, 0.0, size, ink)], font.advance(glyph) * size / font.upem)
 
     def space(self, size: float) -> float:
         font = latin_modern_for(size)
