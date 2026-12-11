@@ -62,7 +62,7 @@ def rows_document(
                 elif col <= traces:
                     ink = 100.0 if col == 0 else glyphs.trace_ink
                     cx, cy = layout.cell_center(row, col)
-                    commands.append(painter.glyph(entry, cx, cy, layout.cell, ink=ink))
+                    commands.append(painter.glyph(entry, cx, cy, layout.cell, ink=ink, model=col == 0))
                     cells.append(cell_record(layout, row, col, entry.char, entry.reading, ink=ink, target=entry.char))
                 else:  # empty practice cell: the character to write is the row's
                     cells.append(cell_record(layout, row, col, target=entry.char))

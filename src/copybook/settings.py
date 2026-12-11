@@ -1,7 +1,8 @@
 """Plain settings objects shared by the CLI (and later a web front-end).
 
 All lengths are millimetres. Grey levels are given as *ink* percentages:
-0 is white (no ink), 100 is solid black. Output is strictly greyscale.
+0 is white (no ink), 100 is solid black. Output is greyscale unless a stroke
+colour mode is chosen.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ ALIGNMENTS = ("design", "center")
 GLYPH_SOURCES = ("strokes", "font")
 ORDERS = ("pinyin", "input")
 MISSING_POLICIES = ("warn", "skip", "error")
+STROKE_COLOURS = ("plain", "order", "parts")
 
 
 def _check(cond: bool, message: str) -> None:
@@ -105,6 +107,13 @@ class GlyphSettings:
     shade_step: float = 20.0  # ink lost per stroke when shading
     shade_min_ink: float = 35.0  # the lightest a shaded stroke may get
     trace_ink: float = 18.0  # rows book: tracing copies
+    colours: str = "plain"  # model characters: plain ink, "order" (red fading to grey) or "parts" (a hue per component)
+    numbers: bool = False  # model characters: each stroke's number by its start
+
+    @property
+    def details(self) -> bool:
+        """Whether the characters need medians and components (colours or numbers)."""
+        return self.colours != "plain" or self.numbers
 
     def validate(self) -> None:
         _check(self.source in GLYPH_SOURCES, f"glyph source must be one of {GLYPH_SOURCES}")
@@ -113,6 +122,7 @@ class GlyphSettings:
         _check(self.shade_step > 0, "shade step must be positive")
         _check_ink("shade minimum ink", self.shade_min_ink)
         _check_ink("trace ink", self.trace_ink)
+        _check(self.colours in STROKE_COLOURS, f"stroke colours must be one of {STROKE_COLOURS}")
 
 
 @dataclass

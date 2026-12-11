@@ -54,3 +54,39 @@ def test_cache_key_changes_with_settings(tmp_path):
     b = cache.shaded("学", SQUARE * 4, step=10, min_ink=35)
     assert a != b and a.is_file() and b.is_file()
     assert cache.shaded("学", SQUARE * 4, step=20, min_ink=35) == a
+
+
+def test_plain_colours_keep_the_grey_drawing():
+    assert glyphs.stroke_colours(3, "plain") is None
+    grey = glyphs.glyph_content(SQUARE * 2, "design", [100.0, 40.0])
+    assert "0.000 g" in grey and "0.600 g" in grey and " rg" not in grey
+
+
+def test_order_colours_fade_from_red_to_grey():
+    colours = glyphs.stroke_colours(4, "order")
+    assert max(abs(a - b) for a, b in zip(colours[0], glyphs._hex("E53935"))) < 0.005
+    assert max(abs(a - b) for a, b in zip(colours[-1], glyphs._hex("BDBDBD"))) < 0.005
+    assert glyphs.stroke_colours(1, "order") == (colours[0],)
+
+
+def test_parts_colours_follow_the_components():
+    colours = glyphs.stroke_colours(5, "parts", (0, 0, 1, 1, 1))
+    red, blue = glyphs._hex("E53935"), glyphs._hex("1E88E5")
+    assert max(abs(a - b) for a, b in zip(colours[0], red)) < 0.005
+    assert max(abs(a - b) for a, b in zip(colours[2], blue)) < 0.005
+    assert colours[1] != colours[0] and colours[3] != colours[2]  # fading within a component
+    # No component data: one component, so every stroke starts from the first hue.
+    assert glyphs.stroke_colours(2, "parts", None)[0] == colours[0]
+    content = glyphs.glyph_content(SQUARE * 5, "design", [100.0] * 5, colours)
+    assert content.count(" rg") == 5 and " g\n" not in content
+
+
+def test_numbers_sit_before_each_stroke_start_inside_the_em():
+    medians = (((500, 400), (700, 400)), ((10, 880), (10, 700)))
+    (x1, y1), (x2, y2) = glyphs.number_positions(SQUARE * 2, medians, "design")
+    r = glyphs.NUMBER_RADIUS
+    assert y1 == 400 and x1 == pytest.approx(500 - r * glyphs.NUMBER_GAP, abs=0.1)
+    assert x2 + 0 >= r and y2 + 124 <= glyphs.EM - r  # pushed back inside the em square
+    content = glyphs.glyph_content(SQUARE * 2, "design", [100.0, 100.0], numbers=((x1, y1), (x2, y2)))
+    assert content.count(" S") == 2  # one outlined disc per stroke
+    PdfReader(io.BytesIO(glyphs.minimal_pdf(glyphs.EM, glyphs.EM, content))).pages[0].extract_text()

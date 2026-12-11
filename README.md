@@ -10,7 +10,7 @@ Printable Chinese calligraphy practice material, typeset with XeLaTeX:
 
 The character books include a dictionary-style index (grouped by letter, with page numbers),
 a running head with the pinyin range of each page ("ā – cè"), and page numbers.
-Everything is greyscale, for printers without colour.
+Everything is greyscale, for printers without colour, unless you switch on stroke colours.
 
 Any output can also be imposed as an A4 booklet for double-sided printing.
 
@@ -35,6 +35,8 @@ uv run copybook data
 
 `copybook data` downloads [Make Me a Hanzi](https://github.com/skishore/makemeahanzi)
 (readings and stroke outlines, about 35 MB) into `data/makemeahanzi/` and converts it to SQLite.
+If you built the data before stroke colours existed, run `copybook data` once more: it keeps the
+download and rebuilds the dictionary with each stroke's component (needed for `--stroke-colours parts`).
 
 ## Usage
 
@@ -44,6 +46,9 @@ uv run copybook practice --pattern mi
 
 # (b) reference book of every character in a file, plus an A4 booklet
 uv run copybook dense --file input/learned_chars.txt --impose
+
+# (b) the same with a colour per component and numbered strokes, in bigger cells
+uv run copybook dense --file input/learned_chars.txt --cell 22 --stroke-colours parts --stroke-numbers
 
 # (c) one character per row
 uv run copybook rows --chars 永和九年岁在癸丑
@@ -66,6 +71,8 @@ PDFs go to `output/<command>_<paper>.pdf` unless you pass `-o`. Run any command 
 | `--align design\|center`             | `design` keeps the typeface's own placement (default); `center` centres the ink |
 | `--glyph-scale 0.9`                  | Character size as a fraction of the cell                                |
 | `--shade-strokes`                    | Dense book: each stroke lighter than the one before (shows the stroke order) |
+| `--stroke-colours plain\|order\|parts` | Model characters: plain ink (default); `order` fades from red (first stroke) to light grey (last); `parts` gives each component its own colour, as Gendu's handwriting pad does. Replaces `--shade-strokes` |
+| `--stroke-numbers`                   | Model characters: each stroke's number in a small circle just before its start (clearest with cells of 20 mm or more) |
 | `--traces 3`, `--trace-ink 18`       | Rows book: number and darkness of the tracing copies                    |
 | `--impose`, `--sheets-per-signature 8` | Also write `<output>_booklet.pdf`                                     |
 
@@ -179,7 +186,7 @@ src/copybook/
   pinyin.py       tone parsing, display and collation
   entries.py      character lookup, ordering, missing-reading policy
   geometry.py     fitting and centring grids on the page
-  glyphs.py       stroke outlines to small greyscale PDFs (no native libraries)
+  glyphs.py       stroke outlines to small PDFs (no native libraries), stroke colours and numbers
   display.py      page content as a display list both engines draw
   tex.py          grid drawing, document assembly, XeLaTeX compilation
   pdf.py          direct PDF engine (--engine pdf)

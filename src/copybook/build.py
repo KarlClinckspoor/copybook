@@ -146,7 +146,7 @@ def build_book(
             settings.validate()
 
     with open_data(output.data_dir) as data:
-        entries = build_entries(content.characters, data, content.order, content.missing)
+        entries = build_entries(content.characters, data, content.order, content.missing, glyphs.details)
 
     book = _Book(kind, page, grid, markers, f"{len(entries)} 字 · ")
     print(f"{len(entries)} characters; rendering glyphs ...")

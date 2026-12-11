@@ -15,6 +15,7 @@ from copybook.settings import (
     ORDERS,
     PAPER_SIZES,
     PATTERNS,
+    STROKE_COLOURS,
     ContentSettings,
     GlyphSettings,
     GridSettings,
@@ -76,6 +77,12 @@ def _glyph_options(parser: argparse.ArgumentParser) -> None:
     g.add_argument("--shade-strokes", action="store_true", help="dense book: lighten each successive stroke")
     g.add_argument("--shade-step", type=float, default=d.shade_step, help="ink lost per stroke when shading")
     g.add_argument("--shade-min-ink", type=float, default=d.shade_min_ink, help="lightest shaded stroke, 0-100")
+    g.add_argument(
+        "--stroke-colours", choices=STROKE_COLOURS, default=d.colours,
+        help="model characters: plain ink, order (red fading to grey, first to last stroke) "
+        "or parts (a colour per component) (default: %(default)s)",
+    )
+    g.add_argument("--stroke-numbers", action="store_true", help="model characters: number each stroke by its start")
 
 
 def _content_options(parser: argparse.ArgumentParser) -> None:
@@ -154,6 +161,7 @@ def _glyphs(a) -> GlyphSettings:
         source=a.glyphs, font=a.font, align=a.align, scale=a.glyph_scale, shade=a.shade_strokes,
         shade_step=a.shade_step, shade_min_ink=a.shade_min_ink,
         trace_ink=getattr(a, "trace_ink", GlyphSettings.trace_ink),
+        colours=a.stroke_colours, numbers=a.stroke_numbers,
     )
 
 

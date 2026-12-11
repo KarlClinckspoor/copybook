@@ -83,15 +83,22 @@ def test_shards_answer_like_the_databases(tmp_path):
         for ch in sorted(chars) + ["a", "ab", "\U0010ffff"]:
             assert shards.readings(ch) == db.readings(ch), ch
             assert shards.strokes(ch) == db.strokes(ch), ch
+            if len(ch) == 1:
+                assert shards.medians(ch) == db.medians(ch), ch
+                assert shards.groups(ch) == db.groups(ch), ch
 
     if FONT.is_file():  # and a whole book built from them is the same file
         web.use_font_file("Test Kai", FONT.read_bytes())
-        values = json.dumps({"chars": "永和九年 学习", "paper": "a6"})
-        from_db = web.build("dense", values, "Test Kai", data_dir=str(DATA), book_id="t1")
-        try:
-            web.use_data_shards((tmp_path / "index.json").read_text(), lambda f: (tmp_path / f).read_bytes())
-            from_shards = web.build("dense", values, "Test Kai", book_id="t1")
-        finally:
-            register_data(None)
-        assert from_db["ok"] and from_shards["ok"], from_db["log"] + from_shards["log"]
-        assert from_db["files"] == from_shards["files"]
+        for values in (
+            {"chars": "永和九年 学习", "paper": "a6"},
+            {"chars": "永和九年 学习", "paper": "a6", "stroke_colours": "parts", "stroke_numbers": True},
+        ):
+            values = json.dumps(values)
+            from_db = web.build("dense", values, "Test Kai", data_dir=str(DATA), book_id="t1")
+            try:
+                web.use_data_shards((tmp_path / "index.json").read_text(), lambda f: (tmp_path / f).read_bytes())
+                from_shards = web.build("dense", values, "Test Kai", book_id="t1")
+            finally:
+                register_data(None)
+            assert from_db["ok"] and from_shards["ok"], from_db["log"] + from_shards["log"]
+            assert from_db["files"] == from_shards["files"]

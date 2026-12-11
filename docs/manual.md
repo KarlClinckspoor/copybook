@@ -48,7 +48,8 @@ Start `copybook-gui.exe` (or `uv run copybook-gui`).
    Choose pinyin order or the order you gave. This tab also holds the number of pages for practice
    sheets and the tracing copies for the rows book.
 3. **Page & grid tab**: paper size, cell size in mm, grid pattern, and how dark the lines and guides are.
-4. **Glyphs tab**: font, character size and alignment.
+4. **Glyphs tab**: font, character size and alignment. Stroke colours (order or parts) and stroke
+   numbers mark the model characters; they are off by default.
 5. **Markers tab**: corner markers for the calligraphy checker app. Untick **ArUco markers** for
    plain pages.
 6. **Output tab**: file name, and **Also write an A4 booklet** for a version to fold (see section 5).
@@ -90,7 +91,8 @@ it appears.
   - **Booklet** (`--impose`) also writes `<name>_booklet.pdf`: two A5 pages per A4 side, grouped into
     signatures of 8 sheets.
   - Print it **double-sided, flipping on the short edge**. Fold each signature in half and stack them in order.
-- Everything is greyscale; colour printers are not needed.
+- Everything is greyscale unless you choose stroke colours; colour printers are not needed.
+  On a black-and-white printer the colours come out as greys of different darkness.
 
 ## 6. Page markers
 
