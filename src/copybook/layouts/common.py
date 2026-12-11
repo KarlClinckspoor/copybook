@@ -8,63 +8,54 @@ from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
 
+from copybook.display import FontGlyph, IndexBlock, IndexEntry, QRCode, StrokeGlyph, StrokeOrder, TextLine
 from copybook.entries import Entry
 from copybook.geometry import Grid
-from copybook.glyphs import GlyphCache
+from copybook.glyphs import GlyphCache, shade_inks
 from copybook.settings import GlyphSettings
-from copybook.tex import escape, mm
+from copybook.tex import INDEX_PREAMBLE, index_tex  # noqa: F401 - INDEX_PREAMBLE re-exported
 
-# Ideographic em box of the CJK font relative to the baseline (KaiTi: ascent
-# 220/256, descent 36/256; most CJK fonts are close to 0.88/0.12). Giving the
-# node exactly that box centres the em square on the anchor. Absolute lengths
-# are required: "em" in TikZ's text height refers to the surrounding font.
-_FONT_ASCENT = 0.86
-_FONT_DESCENT = 0.14
 # Typeface glyphs fill more of their em than Make Me a Hanzi outlines do;
 # shrinking them keeps font fallbacks the same size as their neighbours.
 _FONT_SIZE = 0.9
 
 
 class GlyphPainter:
-    """Emits TikZ nodes that draw characters, from stroke data or the font."""
+    """Makes the display items that draw characters, from stroke data or the font.
 
-    def __init__(self, settings: GlyphSettings, cache_dir: Path, build_dir: Path):
+    It also knows where the TeX engine finds glyph PDFs (``cache``, ``include``).
+    """
+
+    def __init__(self, settings: GlyphSettings, cache_dir: Path | None, build_dir: Path | None):
         self.settings = settings
-        self.build_dir = Path(build_dir)
-        self.cache = GlyphCache(Path(cache_dir) / "glyphs", settings.align)
+        self.build_dir = Path(build_dir) if build_dir is not None else None
+        self.cache = GlyphCache(Path(cache_dir) / "glyphs", settings.align) if cache_dir is not None else None
 
     def _uses_strokes(self, entry: Entry) -> bool:
         return self.settings.source == "strokes" and entry.strokes is not None
 
-    def _include(self, path: Path, options: str) -> str:
+    def include(self, path: Path, options: str) -> str:
         rel = Path(os.path.relpath(path.resolve(), self.build_dir.resolve())).as_posix()
         return f"\\includegraphics[{options}]{{{rel}}}"
 
-    def _font_node(self, entry: Entry, cx: float, cy: float, size: float, ink: float) -> str:
-        colour = "" if ink >= 100 else f", text=black!{ink:g}"
-        return (
-            f"\\node[cb glyph, font=\\fontsize{{{mm(size)}mm}}{{{mm(size)}mm}}\\selectfont, "
-            f"text height={mm(size * _FONT_ASCENT)}mm, text depth={mm(size * _FONT_DESCENT)}mm{colour}] "
-            f"at ({mm(cx)},{mm(cy)}) {{{escape(entry.char)}}};"
-        )
-
-    def glyph(self, entry: Entry, cx: float, cy: float, cell: float, ink: float = 100.0, shade: bool = False) -> str:
+    def glyph(self, entry: Entry, cx: float, cy: float, cell: float, ink: float = 100.0, shade: bool = False):
         """A character centred on (cx, cy) in a cell of side ``cell``."""
         size = cell * self.settings.scale
         if not self._uses_strokes(entry):
-            return self._font_node(entry, cx, cy, size * _FONT_SIZE, ink)
+            return FontGlyph(entry.char, cx, cy, size * _FONT_SIZE, ink)
+        n = len(entry.strokes)
         if shade:
-            path = self.cache.shaded(entry.char, entry.strokes, self.settings.shade_step, self.settings.shade_min_ink)
+            s = self.settings
+            inks, kind = tuple(shade_inks(n, s.shade_step, s.shade_min_ink)), "shaded"
         else:
-            path = self.cache.solid(entry.char, entry.strokes, ink)
-        return f"\\node[cb glyph] at ({mm(cx)},{mm(cy)}) {{{self._include(path, f'width={mm(size)}mm')}}};"
+            inks, kind = (ink,) * n, ("solid" if ink >= 100 else f"ink{ink:g}")
+        return StrokeGlyph(entry.char, entry.strokes, inks, kind, self.settings.align, cx, cy, size)
 
-    def stroke_order(self, entry: Entry, height: float, max_width: float) -> str:
-        """Inline graphic of the stroke-by-stroke build-up ("" without stroke data)."""
+    def stroke_order(self, entry: Entry, height: float, max_width: float) -> StrokeOrder | None:
+        """Stroke-by-stroke build-up strip (None without stroke data)."""
         if entry.strokes is None:
-            return ""
-        path = self.cache.stroke_order(entry.char, entry.strokes)
-        return self._include(path, f"height={mm(height)}mm,width={mm(max_width)}mm,keepaspectratio")
+            return None
+        return StrokeOrder(entry.char, entry.strokes, self.settings.align, height, max_width)
 
 
 # ---------------------------------------------------------------------------
@@ -101,14 +92,12 @@ class Cover:
     qr_payload: str
 
 
-def cover_commands(cover: Cover, page_width: float, qr_size: float = 20.0) -> list[str]:
-    from copybook.markers import qr_tikz
-
+def cover_commands(cover: Cover, page_width: float, qr_size: float = 20.0) -> list:
     cx = page_width / 2
     return [
-        f"\\node[cb glyph, font=\\fontsize{{9mm}}{{11mm}}\\selectfont] at ({mm(cx)},60) {{{escape(cover.title)}}};",
-        f"\\node[cb glyph, font=\\fontsize{{3.5mm}}{{4.5mm}}\\selectfont] at ({mm(cx)},74) {{{escape(cover.subtitle)}}};",
-        qr_tikz(cover.qr_payload, cx - qr_size / 2, 90, qr_size),
+        TextLine(cover.title, cx, 60, 9, 11, fmt="g"),
+        TextLine(cover.subtitle, cx, 74, 3.5, 4.5, fmt="g"),
+        QRCode(cover.qr_payload, cx - qr_size / 2, 90, qr_size),
     ]
 
 
@@ -116,32 +105,23 @@ def cover_commands(cover: Cover, page_width: float, qr_size: float = 20.0) -> li
 # Index
 # ---------------------------------------------------------------------------
 
-INDEX_PREAMBLE = r"""
-\newcommand{\cbindexletter}[1]{\par\addvspace{1.4ex}{\large\bfseries #1}\par\nobreak\addvspace{0.3ex}}
-\newcommand{\cbindexentry}[3]{\par\hangindent=1.5em\hangafter=1\noindent
-  #1\enspace{}#2\nobreak\dotfill\nobreak#3}
-"""
-
-
-def render_index(located: Iterable[tuple[Entry, int]], title: str, columns: int) -> str:
+def index_block(located: Iterable[tuple[Entry, int]], title: str, columns: int) -> IndexBlock:
     """Dictionary-style index: one line per reading and page, grouped by initial letter.
 
     ``ān  安按案 .... 1`` - characters sharing a reading on the same page are
     listed together, which roughly halves the length of the index.
     """
     items = sorted(located, key=lambda item: item[0].sort_key())
-    out = [
-        r"\begin{center}{\fontsize{6mm}{7mm}\selectfont " + escape(title) + r"}\end{center}",
-        r"\vspace{1mm}",
-        r"{\fontsize{3.3mm}{4.3mm}\selectfont",
-        r"\setlength{\columnsep}{5mm}",
-        f"\\begin{{multicols}}{{{columns}}}",
-        r"\raggedcolumns",
-    ]
+    groups = []
     for letter, by_letter in groupby(items, key=lambda item: item[0].initial if item[0].readings else "?"):
-        out.append(f"\\cbindexletter{{{escape(letter)}}}")
-        for (reading, page), group in groupby(by_letter, key=lambda item: (item[0].reading, item[1])):
-            chars = "".join(escape(entry.char) for entry, _ in group)
-            out.append(f"\\cbindexentry{{{escape(reading)}}}{{{chars}}}{{{page}}}")
-    out += [r"\end{multicols}", "}", r"\clearpage"]
-    return "\n".join(out)
+        entries = tuple(
+            IndexEntry(reading, "".join(entry.char for entry, _ in group), page)
+            for (reading, page), group in groupby(by_letter, key=lambda item: (item[0].reading, item[1]))
+        )
+        groups.append((letter, entries))
+    return IndexBlock(title, columns, tuple(groups))
+
+
+def render_index(located: Iterable[tuple[Entry, int]], title: str, columns: int) -> str:
+    """The index as TeX (see :func:`index_block`)."""
+    return index_tex(index_block(located, title, columns))

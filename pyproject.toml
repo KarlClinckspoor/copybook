@@ -6,6 +6,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
+    "fonttools>=4.47",
     "pypdf>=5.0",
     "segno>=1.6.6",
 ]
@@ -18,6 +19,7 @@ copybook-gui = "copybook.gui:main"
 
 [dependency-groups]
 dev = [
+    "numpy>=2.4.6",
     "opencv-python-headless>=5.1.0.95",
     "pyinstaller>=6.22.3",
     "pytest>=8.0",

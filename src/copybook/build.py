@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 from pypdf import PdfReader
@@ -15,7 +14,7 @@ from copybook.layouts.common import Cover, GlyphPainter
 from copybook.layouts.dense import dense_document
 from copybook.layouts.practice import practice_document
 from copybook.layouts.rows import rows_document
-from copybook.markers import MarkerLayout, new_book_id, qr_payload, sidecar_path, write_sidecar
+from copybook.markers import MarkerLayout, build_time, new_book_id, qr_payload, sidecar_path, write_sidecar
 from copybook.settings import (
     ContentSettings,
     GlyphSettings,
@@ -45,7 +44,7 @@ class _Book:
         if markers.book_qr:
             pattern = PATTERN_NAMES[grid.pattern]
             title = markers.title or DEFAULT_TITLES[kind].format(pattern=pattern)
-            subtitle = f"{pattern} · {grid.cell:g} mm · {detail}{date.today().isoformat()}"
+            subtitle = f"{pattern} · {grid.cell:g} mm · {detail}{build_time().date().isoformat()}"
             self.cover = Cover(title, subtitle, qr_payload(self.book_id, grid.pattern, grid.cell))
 
     def sidecar_header(self, grid: GridSettings, glyphs: GlyphSettings | None, actual_cell: float) -> dict:
@@ -75,8 +74,30 @@ class _Book:
         return header
 
 
+def render_document(doc: Document, engine: str = "tex", build_dir: Path | None = None) -> bytes:
+    """The finished PDF for ``doc``, from XeLaTeX or from the built-in PDF writer."""
+    if engine == "pdf":
+        from copybook.fonts import Font, find_font
+        from copybook.pdf import render_pdf
+
+        ref = find_font(doc.font)
+        return render_pdf(doc, Font(ref.path, ref.number, name=doc.font))
+    if engine != "tex":
+        raise CopybookError(f"Unknown engine {engine!r} (use tex or pdf)")
+    build_dir = Path(build_dir or "output/build")
+    pdf = compile_pdf(doc.render(), build_dir, build_dir / "rendered.pdf", files=doc.files)
+    return pdf.read_bytes()
+
+
 def _finish(doc: Document, output: OutputSettings, book: _Book, header: dict) -> list[Path]:
-    pdf = compile_pdf(doc.render(), output.build_dir, output.output, files=doc.files)
+    if output.engine == "pdf":
+        pdf = Path(output.output)
+        pdf.parent.mkdir(parents=True, exist_ok=True)
+        pdf.write_bytes(render_document(doc, "pdf"))
+    elif output.engine == "tex":
+        pdf = compile_pdf(doc.render(), output.build_dir, output.output, files=doc.files)
+    else:
+        raise CopybookError(f"Unknown engine {output.engine!r} (use tex or pdf)")
     written = [pdf]
     if book.layout is not None:
         total = len(PdfReader(pdf).pages)
@@ -137,5 +158,5 @@ def build_book(
         doc = rows_document(entries, page, grid, glyphs, content, rows or RowsSettings(), painter, book.layout, book.cover)
     else:
         raise CopybookError(f"Unknown book kind {kind!r}")
-    print("Typesetting with XeLaTeX ...")
+    print("Typesetting with XeLaTeX ..." if output.engine == "tex" else "Writing the PDF ...")
     return _finish(doc, output, book, book.sidecar_header(grid, glyphs, _cell(doc)) if book.layout else {})

@@ -174,3 +174,4 @@ class OutputSettings:
     data_dir: Path = Path("data/makemeahanzi")
     impose: bool = False  # also write an A4 booklet for duplex printing
     sheets_per_signature: int = 8
+    engine: str = "tex"  # "tex": XeLaTeX; "pdf": the built-in PDF writer (no TeX needed)
