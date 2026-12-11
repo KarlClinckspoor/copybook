@@ -74,8 +74,30 @@ class _Book:
         return header
 
 
+def render_document(doc: Document, engine: str = "tex", build_dir: Path | None = None) -> bytes:
+    """The finished PDF for ``doc``, from XeLaTeX or from the built-in PDF writer."""
+    if engine == "pdf":
+        from copybook.fonts import Font, find_font
+        from copybook.pdf import render_pdf
+
+        ref = find_font(doc.font)
+        return render_pdf(doc, Font(ref.path, ref.number, name=doc.font))
+    if engine != "tex":
+        raise CopybookError(f"Unknown engine {engine!r} (use tex or pdf)")
+    build_dir = Path(build_dir or "output/build")
+    pdf = compile_pdf(doc.render(), build_dir, build_dir / "rendered.pdf", files=doc.files)
+    return pdf.read_bytes()
+
+
 def _finish(doc: Document, output: OutputSettings, book: _Book, header: dict) -> list[Path]:
-    pdf = compile_pdf(doc.render(), output.build_dir, output.output, files=doc.files)
+    if output.engine == "pdf":
+        pdf = Path(output.output)
+        pdf.parent.mkdir(parents=True, exist_ok=True)
+        pdf.write_bytes(render_document(doc, "pdf"))
+    elif output.engine == "tex":
+        pdf = compile_pdf(doc.render(), output.build_dir, output.output, files=doc.files)
+    else:
+        raise CopybookError(f"Unknown engine {output.engine!r} (use tex or pdf)")
     written = [pdf]
     if book.layout is not None:
         total = len(PdfReader(pdf).pages)
@@ -136,5 +158,5 @@ def build_book(
         doc = rows_document(entries, page, grid, glyphs, content, rows or RowsSettings(), painter, book.layout, book.cover)
     else:
         raise CopybookError(f"Unknown book kind {kind!r}")
-    print("Typesetting with XeLaTeX ...")
+    print("Typesetting with XeLaTeX ..." if output.engine == "tex" else "Writing the PDF ...")
     return _finish(doc, output, book, book.sidecar_header(grid, glyphs, _cell(doc)) if book.layout else {})

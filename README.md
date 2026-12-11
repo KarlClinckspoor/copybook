@@ -125,6 +125,14 @@ A cover page holds a QR code with `cc1;<book_id>;<pattern>;<cell mm>`, so the ch
 in signatures of 8 sheets (32 pages). Print double-sided, flipping on the short edge.
 Then fold each signature and stack the signatures in order. The last signature is padded with blank pages.
 
+### Without XeLaTeX: `--engine pdf`
+
+`--engine pdf` writes the PDF directly from Python, without XeLaTeX. Grid and character pages
+match the XeLaTeX output to within a pixel at 300 dpi; the index, cover and running heads can
+differ by a fraction of a millimetre. Page text uses the bundled Latin Modern fonts and the
+font from `--font`, which must be a font file here (or an installed font the tool can find).
+This is the engine the planned web version runs in the browser. XeLaTeX stays the default.
+
 ### Characters you have studied
 
 ```bash
@@ -149,7 +157,12 @@ src/copybook/
   entries.py      character lookup, ordering, missing-reading policy
   geometry.py     fitting and centring grids on the page
   glyphs.py       stroke outlines to small greyscale PDFs (no native libraries)
+  display.py      page content as a display list both engines draw
   tex.py          grid drawing, document assembly, XeLaTeX compilation
+  pdf.py          direct PDF engine (--engine pdf)
+  fonts.py        font loading and text shaping for the PDF engine
+  textlayout.py   index pages for the PDF engine, set the way LaTeX sets them
+  latinmodern/    Latin Modern Roman fonts (GUST Font License)
   imposition.py   A4 booklet imposition
   markers.py      ArUco markers, book QR code, geometry sidecar
   learned.py      progress export to character list
@@ -166,6 +179,11 @@ input/            your character lists
 uv run pytest                 # everything, including real XeLaTeX builds
 uv run pytest -m "not latex"  # fast unit tests only
 ```
+
+`tests/golden/run.py` builds a set of documents with both engines and compares them pixel by
+pixel at 300 dpi (it needs XeLaTeX, `pdftoppm`, `copybook data` and a Chinese font file, by
+default AR PL UKai; set `COPYBOOK_TEST_FONT` for another). `--diff-dir` writes difference images.
+The GitHub workflow in `.github/workflows/golden.yml` runs it on every pull request.
 
 `tests/test_markers.py` renders pages at 300 dpi and checks them with OpenCV's ArUco detector
 (it needs `pdftoppm`, which ships with MiKTeX and Poppler).

@@ -193,21 +193,32 @@ def _strokes_content(strokes, inks, dx: float, dy: float) -> str:
     return "\n".join(parts)
 
 
+def glyph_content(strokes: tuple[str, ...], align: str, inks: list[float]) -> str:
+    """Drawing of one character in source units on a 1024 x 1024 page (PDF, y up)."""
+    dx, dy = placement(strokes, align)
+    return _strokes_content(strokes, inks, dx, dy)
+
+
 def glyph_pdf(strokes: tuple[str, ...], align: str, inks: list[float]) -> bytes:
     """One character, one ink level (0-100) per stroke."""
-    dx, dy = placement(strokes, align)
-    return minimal_pdf(EM, EM, _strokes_content(strokes, inks, dx, dy))
+    return minimal_pdf(EM, EM, glyph_content(strokes, align, inks))
 
 
-def stroke_order_pdf(strokes: tuple[str, ...], align: str, previous_ink: float = 30.0) -> bytes:
-    """A strip of frames; frame i shows strokes 1..i with the newest one black."""
+def stroke_order_content(strokes: tuple[str, ...], align: str, previous_ink: float = 30.0) -> tuple[float, str]:
+    """Width (source units) and drawing of a stroke-order strip."""
     dx, dy = placement(strokes, align)
     pitch = EM * 1.2  # frames are separated by a fifth of an em
     frames = [
         _strokes_content(strokes[: i + 1], [previous_ink] * i + [100.0], dx + i * pitch, dy)
         for i in range(len(strokes))
     ]
-    return minimal_pdf(pitch * (len(strokes) - 1) + EM, EM, "\n".join(frames))
+    return pitch * (len(strokes) - 1) + EM, "\n".join(frames)
+
+
+def stroke_order_pdf(strokes: tuple[str, ...], align: str, previous_ink: float = 30.0) -> bytes:
+    """A strip of frames; frame i shows strokes 1..i with the newest one black."""
+    width, content = stroke_order_content(strokes, align, previous_ink)
+    return minimal_pdf(width, EM, content)
 
 
 class GlyphCache:

@@ -115,6 +115,10 @@ def _output_options(parser: argparse.ArgumentParser, command: str) -> None:
     g.add_argument("--data-dir", type=Path, default=Path("data/makemeahanzi"), help="Make Me a Hanzi databases")
     g.add_argument("--impose", action="store_true", help="also write an A4 booklet (<output>_booklet.pdf)")
     g.add_argument("--sheets-per-signature", type=int, default=8, help="sheets folded together (default: %(default)s)")
+    g.add_argument(
+        "--engine", choices=("tex", "pdf"), default="tex",
+        help="tex: typeset with XeLaTeX (default); pdf: built-in PDF writer, no TeX needed",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +172,7 @@ def _output(a, command: str) -> OutputSettings:
     return OutputSettings(
         output=a.output or Path("output") / f"{command}_{paper}.pdf",
         build_dir=a.build_dir, cache_dir=a.cache_dir, data_dir=a.data_dir,
-        impose=a.impose, sheets_per_signature=a.sheets_per_signature,
+        impose=a.impose, sheets_per_signature=a.sheets_per_signature, engine=a.engine,
     )
 
 
@@ -194,7 +198,9 @@ def cmd_practice(a) -> int:
     from copybook.build import build_practice
 
     return _report(
-        build_practice(_page(a), _grid(a), _output(a, "practice"), a.pages, a.page_numbers, markers=_markers(a))
+        build_practice(
+            _page(a), _grid(a), _output(a, "practice"), a.pages, a.page_numbers, font=a.font, markers=_markers(a)
+        )
     )
 
 
@@ -242,6 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("practice", help="(a) blank practice sheets")
     p.add_argument("--pages", type=int, default=16, help="number of pages (default: %(default)s)")
     p.add_argument("--page-numbers", action="store_true", help="print page numbers")
+    p.add_argument("--font", default=GlyphSettings.font, help="CJK font for the cover, name or .ttf/.otf path (default: %(default)s)")
     _page_options(p)
     _grid_options(p)
     _marker_options(p)

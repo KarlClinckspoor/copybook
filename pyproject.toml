@@ -19,6 +19,7 @@ copybook-gui = "copybook.gui:main"
 
 [dependency-groups]
 dev = [
+    "numpy>=2.4.6",
     "opencv-python-headless>=5.1.0.95",
     "pyinstaller>=6.22.3",
     "pytest>=8.0",

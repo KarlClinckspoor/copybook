@@ -1,0 +1,43 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XeLaTeX, poppler and a free Kai font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            texlive-xetex texlive-latex-extra texlive-pictures texlive-lang-chinese \
+            fonts-lmodern fonts-arphic-ukai poppler-utils
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Unit tests
+        run: uv run pytest -m "not latex" -q
+
+      - name: Make Me a Hanzi data
+        run: uv run copybook data
+
+      - name: PDF engine against XeLaTeX
+        env:
+          COPYBOOK_TEST_FONT: /usr/share/fonts/truetype/arphic/ukai.ttc
+        run: uv run python tests/golden/run.py --diff-dir output/golden/diff
+
+      - name: Keep the difference images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-diff
+          path: output/golden
