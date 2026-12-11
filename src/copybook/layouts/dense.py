@@ -10,11 +10,12 @@ from copybook.layouts.common import (
     GlyphPainter,
     cell_record,
     cover_commands,
+    index_block,
     page_record,
-    render_index,
 )
+from copybook.display import RunningHead
 from copybook.settings import ContentSettings, GlyphSettings, GridSettings, PageSettings
-from copybook.tex import Document, escape
+from copybook.tex import Document
 
 
 def chunk(items: list, size: int) -> list[list]:
@@ -27,8 +28,11 @@ def start_book(
     glyphs: GlyphSettings,
     markers,
     cover: Cover | None,
+    painter: GlyphPainter | None = None,
 ) -> Document:
-    doc = Document(page, grid, glyphs.font, page_numbers=True, extra_preamble=INDEX_PREAMBLE, markers=markers)
+    doc = Document(
+        page, grid, glyphs.font, page_numbers=True, extra_preamble=INDEX_PREAMBLE, markers=markers, painter=painter
+    )
     if cover is not None:
         doc.cover_page(cover_commands(cover, page.size[0]))
     return doc
@@ -39,19 +43,16 @@ def add_index(doc: Document, pages: list[list[Entry]], content: ContentSettings)
     if content.index:
         doc.start_front_matter()
         located = [(entry, number) for number, page in enumerate(pages, start=1) for entry in page]
-        doc.add(render_index(located, content.index_title, content.index_columns))
+        doc.add_index(index_block(located, content.index_title, content.index_columns))
     doc.start_main_matter()
 
 
-def running_head(entries: list[Entry], content: ContentSettings) -> str:
-    """"ā -- bàn" for pinyin-ordered books; nothing when the order is arbitrary."""
+def running_head(entries: list[Entry], content: ContentSettings) -> RunningHead | None:
+    """"ā – bàn" for pinyin-ordered books; nothing when the order is arbitrary."""
     if content.order != "pinyin":
-        return ""
+        return None
     first, last = page_range(entries)
-    if first == last:
-        return escape(first)
-    # A TeX en dash: a Unicode "–" would be typeset by the CJK font.
-    return f"{escape(first)}\\enspace--\\enspace{{}}{escape(last)}"
+    return RunningHead(first, None if first == last else last)
 
 
 def dense_document(
@@ -67,7 +68,7 @@ def dense_document(
     page, layout = plan_page("dense", page, grid, markers)
     pages = chunk(entries, layout.cells_per_page)
 
-    doc = start_book(page, grid, glyphs, markers, cover)
+    doc = start_book(page, grid, glyphs, markers, cover, painter)
     draw_grid = doc.define_grid("cbgrid", layout)
     add_index(doc, pages, content)
 

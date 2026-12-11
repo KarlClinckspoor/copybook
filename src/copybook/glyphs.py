@@ -232,6 +232,10 @@ class GlyphCache:
             tmp.replace(path)
         return path
 
+    def glyph_file(self, glyph) -> Path:
+        """The PDF for a :class:`copybook.display.StrokeGlyph`."""
+        return self._store(glyph.char, glyph.kind, glyph_pdf(glyph.strokes, self.align, list(glyph.inks)))
+
     def solid(self, char: str, strokes: tuple[str, ...], ink: float = 100.0) -> Path:
         kind = "solid" if ink >= 100 else f"ink{ink:g}"
         return self._store(char, kind, glyph_pdf(strokes, self.align, [ink] * len(strokes)))

@@ -11,27 +11,22 @@ from copybook.geometry import Grid, plan_page
 from copybook.layouts.common import Cover, GlyphPainter, cell_record, page_record
 from copybook.layouts.dense import add_index, chunk, running_head, start_book
 from copybook.settings import ContentSettings, GlyphSettings, GridSettings, PageSettings, RowsSettings
-from copybook.tex import Document, escape, mm
+from copybook.display import RowLabel
+from copybook.tex import Document
 
 LABEL_WIDTH = 32.0  # mm reserved for the reading before the stroke-order strip
 
 
-def _band(entry: Entry, layout: Grid, row: int, rows: RowsSettings, painter: GlyphPainter) -> str:
+def _band(entry: Entry, layout: Grid, row: int, rows: RowsSettings, painter: GlyphPainter) -> RowLabel:
     band_top = layout.y0 + row * layout.row_pitch
-    baseline = band_top + rows.band * 0.82
-    text_size = rows.band * 0.55
-
-    label = escape(entry.all_readings)
-    if entry.stroke_count:
-        label += f"\\enspace{{\\color{{black!60}}{entry.stroke_count}画}}"
-    if rows.stroke_order:
-        strip = painter.stroke_order(entry, rows.band * 0.72, layout.width - LABEL_WIDTH)
-        if strip:
-            label += f"\\quad{strip}"
-
-    return (
-        f"\\node[cb glyph, anchor=base west, font=\\fontsize{{{mm(text_size)}mm}}{{{mm(text_size)}mm}}\\selectfont] "
-        f"at ({mm(layout.x0)},{mm(baseline)}) {{{label}}};"
+    strip = painter.stroke_order(entry, rows.band * 0.72, layout.width - LABEL_WIDTH) if rows.stroke_order else None
+    return RowLabel(
+        readings=entry.all_readings,
+        stroke_count=entry.stroke_count,
+        strip=strip,
+        x=layout.x0,
+        baseline=band_top + rows.band * 0.82,
+        size=rows.band * 0.55,
     )
 
 
@@ -49,7 +44,7 @@ def rows_document(
     page, layout = plan_page("rows", page, grid, markers, band=rows.band)
     pages = chunk(entries, layout.rows)
 
-    doc = start_book(page, grid, glyphs, markers, cover)
+    doc = start_book(page, grid, glyphs, markers, cover, painter)
     draw_grid = doc.define_grid("cbgrid", layout)
     add_index(doc, pages, content)
 
