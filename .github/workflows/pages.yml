@@ -1,0 +1,59 @@
+# Build the web version (tools/build_web.py) and publish it on GitHub Pages.
+#
+# Runs on every push to main, or by hand from the Actions tab. Before the first
+# run, a repository owner chooses "GitHub Actions" as the source under
+# Settings > Pages; until then the deploy step fails and nothing is published.
+name: pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache pinned downloads (Pyodide, wheels, fonts, character data)
+        uses: actions/cache@v4
+        with:
+          path: .cache/web
+          key: web-${{ hashFiles('tools/build_web.py', 'uv.lock') }}
+
+      - name: Build the site
+        run: uv run python tools/build_web.py --out _site
+
+      - name: Check it in Pyodide before publishing
+        run: uv run pytest tests/web tests/test_web.py -q
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

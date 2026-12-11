@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Copybook: printable Chinese calligraphy practice sheets</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Copybook <span lang="zh">字帖</span></h1>
+    <p>Printable practice sheets for Chinese calligraphy. Everything runs in your browser; nothing is uploaded.</p>
+  </header>
+  <main>
+    <section id="settings" aria-label="Settings">
+      <nav id="commands" role="tablist"></nav>
+      <form id="form" autocomplete="off"></form>
+      <div class="actions">
+        <button id="build" type="button" disabled>Make PDF</button>
+        <span id="status" role="status">Starting…</span>
+      </div>
+      <ul id="downloads"></ul>
+      <details id="log-box" hidden><summary>Build log</summary><pre id="log"></pre></details>
+    </section>
+    <section id="preview-pane" aria-label="Preview">
+      <iframe id="preview" title="PDF preview"></iframe>
+      <p id="preview-empty">The PDF appears here.</p>
+    </section>
+  </main>
+  <footer>
+    <p>
+      <a href="https://github.com/KarlClinckspoor/copybook">copybook on GitHub</a> ·
+      Fonts: <a href="fonts/lxgw-wenkai/OFL.txt">LXGW WenKai</a> and
+      <a href="fonts/lxgw-wenkai-tc/OFL.txt">LXGW WenKai TC</a> (SIL Open Font License),
+      Latin Modern (GUST Font License) ·
+      Character data: <a href="data/COPYING">Make Me a Hanzi</a>
+      (<a href="data/ARPHICPL.TXT">Arphic Public License</a>, <a href="data/LGPL">LGPL</a>) ·
+      <a href="pyodide/LICENSE">Pyodide (MPL-2.0)</a>
+    </p>
+  </footer>
+</body>
+</html>

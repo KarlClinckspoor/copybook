@@ -1,0 +1,8 @@
+[
+  {"name": "practice-default", "command": "practice", "values": {"pages": 2}},
+  {"name": "practice-markers-numbers", "command": "practice", "values": {"pages": 3, "pattern": "hui", "cell": 12, "page_numbers": true, "no_markers": false, "title": "楷书练习 Kaishu"}},
+  {"name": "practice-a4-booklet", "command": "practice", "values": {"pages": 4, "paper": "a5", "pattern": "tian", "fit": "fill", "impose": true}},
+  {"name": "dense-small", "command": "dense", "values": {"chars": "永和九年岁在癸丑暮春之初会于会稽山阴之兰亭", "paper": "a5", "cell": 18}},
+  {"name": "rows-tc", "command": "rows", "font": "LXGW WenKai TC", "values": {"chars": "學習 書法 永", "traces": 2, "title": "書法"}},
+  {"name": "dense-own-font-booklet", "command": "dense", "own_font": "fonts/lxgw-wenkai/035.ttf.z", "values": {"chars": "宇宙宿安定宁宝实宫家容宽密富察寒寸寺对寻导寿封将尊", "glyphs": "font", "paper": "a6", "impose": true}}
+]

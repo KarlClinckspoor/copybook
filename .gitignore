@@ -27,3 +27,7 @@ input/learning_progress_export.json
 
 # Design handoff notes
 page marker spec.md
+
+# Web build
+_site/
+.cache/

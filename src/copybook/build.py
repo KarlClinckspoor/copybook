@@ -7,7 +7,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from copybook import CopybookError
-from copybook.data import HanziData
+from copybook.data import open_data
 from copybook.entries import build_entries
 from copybook.imposition import impose
 from copybook.layouts.common import Cover, GlyphPainter
@@ -77,11 +77,10 @@ class _Book:
 def render_document(doc: Document, engine: str = "tex", build_dir: Path | None = None) -> bytes:
     """The finished PDF for ``doc``, from XeLaTeX or from the built-in PDF writer."""
     if engine == "pdf":
-        from copybook.fonts import Font, find_font
+        from copybook.fonts import cjk_source
         from copybook.pdf import render_pdf
 
-        ref = find_font(doc.font)
-        return render_pdf(doc, Font(ref.path, ref.number, name=doc.font))
+        return render_pdf(doc, cjk_source(doc.font))
     if engine != "tex":
         raise CopybookError(f"Unknown engine {engine!r} (use tex or pdf)")
     build_dir = Path(build_dir or "output/build")
@@ -146,7 +145,7 @@ def build_book(
         if settings is not None:
             settings.validate()
 
-    with HanziData(output.data_dir) as data:
+    with open_data(output.data_dir) as data:
         entries = build_entries(content.characters, data, content.order, content.missing)
 
     book = _Book(kind, page, grid, markers, f"{len(entries)} 字 · ")
