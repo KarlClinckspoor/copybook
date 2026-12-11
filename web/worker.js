@@ -2,14 +2,16 @@
 //
 // Messages in:  {type: "init"}
 //               {type: "build", id, command, values, font}
+//               {type: "font", id, name, bytes}   (the user's own font file)
 // Messages out: {type: "ready", forms, fonts, defaultFont}
 //               {type: "status", text}
 //               {type: "result", id, ok, files: [{name, bytes}], log}
+//               {type: "font-added", id, name, ideographs}
 //               {type: "error", id, message}
 
 import { loadPyodide } from "./pyodide/pyodide.mjs";
 
-const COMMANDS = ["practice"];
+const COMMANDS = ["practice", "dense", "rows"];
 let web = null;
 
 function url(path) {
@@ -41,6 +43,9 @@ async function init() {
     const index = await (await fetch(url(base + "index.json"))).text();
     web.use_font_pieces(family, index, (file) => fetchBytes(url(base + file)));
   }
+  // Readings and stroke outlines, cut into shards that load as a book needs them.
+  const dataIndex = await (await fetch(url(manifest.data + "index.json"))).text();
+  web.use_data_shards(dataIndex, (file) => fetchBytes(url(manifest.data + file)));
   const forms = {};
   for (const command of COMMANDS) {
     forms[command] = JSON.parse(web.form(command));
@@ -66,6 +71,21 @@ function build({ id, command, values, font }) {
   }
 }
 
+// A Python error arrives with its whole traceback; the last line says what went wrong.
+function errorText(error) {
+  const text = String(error && error.message ? error.message : error);
+  if (error && error.type) {
+    const last = text.trim().split("\n").pop();
+    return last.replace(/^[\w.]*(Error|Exception): /, "");
+  }
+  return text;
+}
+
+function addFont({ id, name, bytes }) {
+  const ideographs = web.use_font_file(name, bytes);
+  self.postMessage({ type: "font-added", id, name, ideographs });
+}
+
 self.onmessage = async (event) => {
   const message = event.data;
   try {
@@ -73,8 +93,13 @@ self.onmessage = async (event) => {
       await init();
     } else if (message.type === "build") {
       build(message);
+    } else if (message.type === "font") {
+      addFont(message);
     }
   } catch (error) {
-    self.postMessage({ type: "error", id: message.id, message: String(error && error.message ? error.message : error) });
+    self.postMessage({
+      type: "error", id: message.id, request: message.type,
+      message: errorText(error),
+    });
   }
 };

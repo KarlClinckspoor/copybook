@@ -39,12 +39,16 @@ _WEB_OFF = {"no_markers"}
 
 _LABELS = {
     "no_markers": "Page markers, cover and sidecar for the calligraphy checker",
-    "no_book_qr": "Cover page with the book QR code",
+    "no_book_qr": "Cover page with the book QR code (needs page markers)",
     "no_index": "Index",
     "no_stroke_order": "Stroke-order strip",
     "impose": "Also make an A4 booklet",
     "page_numbers": "Page numbers",
+    "chars": "Characters or words",
 }
+
+# Text fields that get a large box (characters are often pasted in bulk).
+_LONG = {"chars"}
 
 
 def _subparser(command: str) -> argparse.ArgumentParser:
@@ -80,14 +84,15 @@ def form(command: str) -> str:
             }
             if isinstance(action, argparse._StoreTrueAction):  # noqa: SLF001
                 if action.dest.startswith("no_"):
-                    field.update(kind="check", invert=True, default=action.dest not in _WEB_OFF)
+                    # the CLI's help describes the "no" switch, which reads backwards next to a box
+                    field.update(kind="check", invert=True, default=action.dest not in _WEB_OFF, help="")
                     field["label"] = _LABELS.get(action.dest, action.dest[3:].replace("_", " ").capitalize())
                 else:
                     field.update(kind="check", invert=False, default=False)
             elif action.choices:
                 field.update(kind="choice", choices=list(action.choices), default=action.default)
             elif action.nargs in ("+", "*"):
-                field.update(kind="text", multiple=True, default=" ".join(action.default or []))
+                field.update(kind="text", multiple=True, default=" ".join(action.default or []), long=action.dest in _LONG)
             elif action.type in (int, float):
                 field.update(kind="number", integer=action.type is int, default=action.default)
             else:
@@ -95,6 +100,7 @@ def form(command: str) -> str:
             fields.append(field)
         if fields:
             title = group.title if group.title not in ("options", "optional arguments") else command
+            title = title[:1].upper() + title[1:]
             groups.append({"title": title, "fields": fields})
     return json.dumps({"command": command, "groups": groups}, ensure_ascii=False)
 
@@ -163,11 +169,29 @@ def use_font_pieces(name: str, index_json: str, fetch) -> None:
     register_font(name, FontPieces(json.loads(index_json), load, name=name))
 
 
-def use_font_file(name: str, data: bytes) -> None:
-    """Register a whole font file (the user's own font) under ``name``."""
+def use_font_file(name: str, data: bytes) -> int:
+    """Register a whole font file (the user's own font) under ``name``.
+
+    Returns how many CJK ideographs it has, so the page can warn about a font without Chinese.
+    Raises :class:`copybook.CopybookError` if the file is not a font.
+    """
     from copybook.fonts import Font, register_font
 
     if hasattr(data, "to_bytes"):
         data = data.to_bytes()
-    font = Font(bytes(data), name=name)  # fails here, with a clear message, if it is not a font
+    font = Font(bytes(data), name=name)
     register_font(name, font)
+    return sum(1 for cp in font.cmap if 0x4E00 <= cp <= 0x9FFF or 0x3400 <= cp <= 0x4DBF or 0x20000 <= cp <= 0x3134F)
+
+
+def use_data_shards(index_json: str, fetch) -> None:
+    """Answer character look-ups from the site's data shards; ``fetch(file)`` returns a shard's bytes."""
+    from copybook.data import ShardedHanziData, register_data
+
+    def load(file: str) -> bytes:
+        data = fetch(file)
+        if hasattr(data, "to_bytes"):
+            data = data.to_bytes()
+        return bytes(data)
+
+    register_data(ShardedHanziData(json.loads(index_json), load))

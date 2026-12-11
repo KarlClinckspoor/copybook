@@ -48,3 +48,50 @@ def test_build_practice():
 def test_build_reports_errors():
     result = web.build("practice", json.dumps({"cell": 100}), "Test Kai")
     assert not result["ok"] and "Cell size" in result["log"]
+
+
+def test_reference_book_forms():
+    for command in ("dense", "rows"):
+        f = fields(command)
+        assert f["chars"]["long"] and f["chars"]["multiple"]
+        assert "file" not in f and "data_dir" not in f
+
+
+def test_own_font_file():
+    from copybook import CopybookError
+
+    with pytest.raises(CopybookError):
+        web.use_font_file("Not a font", b"hello")
+    if FONT.is_file():
+        assert web.use_font_file("Test Kai", FONT.read_bytes()) > 1000
+
+
+DATA = Path("data/makemeahanzi")
+
+
+@pytest.mark.skipif(not (DATA / "graphics.sqlite3").is_file(), reason="run `copybook data` first")
+def test_shards_answer_like_the_databases(tmp_path):
+    import sqlite3
+
+    from copybook.data import HanziData, ShardedHanziData, register_data, write_shards
+
+    write_shards(DATA, tmp_path)
+    shards = ShardedHanziData(json.loads((tmp_path / "index.json").read_text()), lambda f: (tmp_path / f).read_bytes())
+    with HanziData(DATA) as db:
+        chars = {r[0] for r in sqlite3.connect(DATA / "graphics.sqlite3").execute("SELECT hanzi FROM graphics")}
+        chars |= {r[0] for r in sqlite3.connect(DATA / "dictionary.sqlite3").execute("SELECT hanzi FROM entries")}
+        for ch in sorted(chars) + ["a", "ab", "\U0010ffff"]:
+            assert shards.readings(ch) == db.readings(ch), ch
+            assert shards.strokes(ch) == db.strokes(ch), ch
+
+    if FONT.is_file():  # and a whole book built from them is the same file
+        web.use_font_file("Test Kai", FONT.read_bytes())
+        values = json.dumps({"chars": "永和九年 学习", "paper": "a6"})
+        from_db = web.build("dense", values, "Test Kai", data_dir=str(DATA), book_id="t1")
+        try:
+            web.use_data_shards((tmp_path / "index.json").read_text(), lambda f: (tmp_path / f).read_bytes())
+            from_shards = web.build("dense", values, "Test Kai", book_id="t1")
+        finally:
+            register_data(None)
+        assert from_db["ok"] and from_shards["ok"], from_db["log"] + from_shards["log"]
+        assert from_db["files"] == from_shards["files"]

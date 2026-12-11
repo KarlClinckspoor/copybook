@@ -7,7 +7,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 from copybook import CopybookError
-from copybook.data import HanziData
+from copybook.data import open_data
 from copybook.entries import build_entries
 from copybook.imposition import impose
 from copybook.layouts.common import Cover, GlyphPainter
@@ -145,7 +145,7 @@ def build_book(
         if settings is not None:
             settings.validate()
 
-    with HanziData(output.data_dir) as data:
+    with open_data(output.data_dir) as data:
         entries = build_entries(content.characters, data, content.order, content.missing)
 
     book = _Book(kind, page, grid, markers, f"{len(entries)} 字 · ")

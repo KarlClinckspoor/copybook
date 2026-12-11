@@ -136,10 +136,15 @@ This is the engine the planned web version runs in the browser. XeLaTeX stays th
 ### Web version
 
 `web/` is a static page that runs copybook in the browser with
-[Pyodide](https://pyodide.org) and the PDF engine above. Nothing is uploaded: the PDF is made
-on your computer. Page markers, the cover QR code and the geometry sidecar are off unless you
-switch them on. Chinese text uses LXGW WenKai (SIL Open Font License), cut into small pieces so
-a book only downloads the characters it prints.
+[Pyodide](https://pyodide.org) and the PDF engine above: practice sheets, reference books and
+row copybooks, with the A4 booklet as an option. Nothing is uploaded: the PDF is made on your
+computer. Page markers, the cover QR code and the geometry sidecar are off unless you switch
+them on.
+
+Chinese text uses LXGW WenKai, or LXGW WenKai TC for traditional forms (both SIL Open Font
+License). You can also pick a font file of your own; it is kept in the browser and never leaves
+your computer. The fonts and the Make Me a Hanzi data are cut into small pieces by code point,
+so a book only downloads what it prints.
 
 ```bash
 uv run python tools/build_web.py           # assemble the site in _site/ (downloads are pinned and cached)
