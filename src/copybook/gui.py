@@ -31,7 +31,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from copybook import CopybookError
 from copybook.geometry import Grid, grid_shapes, plan_page
-from copybook.glyphs import EM, ink_to_hex, outline_polygons, placement
+from copybook.glyphs import EM, NUMBER_RADIUS, ink_to_hex, number_positions, outline_polygons, placement, stroke_colours
 from copybook.hanzi import collect_characters
 from copybook.markers import MODULES, MarkerLayout, marker_id, patterns
 from copybook.settings import (
@@ -42,6 +42,7 @@ from copybook.settings import (
     ORDERS,
     PAPER_SIZES,
     PATTERNS,
+    STROKE_COLOURS,
     ContentSettings,
     GlyphSettings,
     GridSettings,
@@ -111,6 +112,8 @@ OPTIONS: list[tuple[str, str, str, object, tuple[str, ...]]] = [
     ("shade_strokes", "--shade-strokes", "flag", False, ("dense",)),
     ("shade_step", "--shade-step", "num", _d(GlyphSettings, "shade_step"), ("dense",)),
     ("shade_min_ink", "--shade-min-ink", "num", _d(GlyphSettings, "shade_min_ink"), ("dense",)),
+    ("stroke_colours", "--stroke-colours", "str", _d(GlyphSettings, "colours"), ("dense", "rows")),
+    ("stroke_numbers", "--stroke-numbers", "flag", False, ("dense", "rows")),
     ("markers", "--no-markers", "noflag", True, KINDS),
     ("marker_size", "--marker-size", "num", _d(MarkerSettings, "size"), KINDS),
     ("marker_quiet", "--marker-quiet", "num", _d(MarkerSettings, "quiet"), KINDS),
@@ -210,8 +213,8 @@ class PreviewData:
                 self._failed = True
         return self._data
 
-    def update(self, chars: list[str], order: str, missing: str) -> str:
-        key = (tuple(chars), order, missing)
+    def update(self, chars: list[str], order: str, missing: str, details: bool = False) -> str:
+        key = (tuple(chars), order, missing, details)
         if key == self._key:
             return ""
         self._key = key
@@ -228,7 +231,7 @@ class PreviewData:
 
         try:
             with contextlib.redirect_stderr(io.StringIO()):
-                self.entries = build_entries(chars, db, order, missing) if chars else []
+                self.entries = build_entries(chars, db, order, missing, details) if chars else []
         except CopybookError as e:
             self.entries = []
             return str(e)
@@ -447,6 +450,9 @@ class App(tk.Tk):
         self._row(f, r, "", self._check(f, "shade_strokes", "Shade strokes (dense book)")); r += 1
         self._row(f, r, "Shade step", self._num(f, "shade_step", 1, 50, 1), "ink per stroke"); r += 1
         self._row(f, r, "Lightest stroke", self._num(f, "shade_min_ink", 0, 100, 5), "ink 0–100"); r += 1
+        self._row(f, r, "Stroke colours", self._combo(f, "stroke_colours", STROKE_COLOURS),
+                  "order: red to grey; parts: a colour per component"); r += 1
+        self._row(f, r, "", self._check(f, "stroke_numbers", "Number each stroke (model characters)")); r += 1
 
     def _marker_tab(self, nb):
         f = self._tab(nb, "Markers")
@@ -546,7 +552,7 @@ class App(tk.Tk):
         glyphs = GlyphSettings(
             source=vals["glyphs"], font=vals["font"], align=vals["align"], scale=num("glyph_scale"),
             shade=vals["shade_strokes"], shade_step=num("shade_step"), shade_min_ink=num("shade_min_ink"),
-            trace_ink=num("trace_ink"),
+            trace_ink=num("trace_ink"), colours=vals["stroke_colours"], numbers=vals["stroke_numbers"],
         )
         markers = MarkerSettings(
             enabled=vals["markers"], size=num("marker_size"), quiet=num("marker_quiet"),
@@ -585,7 +591,8 @@ class App(tk.Tk):
                 chars = collect_characters([vals["chars"]], [Path(f) for f in self.files], vals["keep_duplicates"])
             except CopybookError as e:
                 chars, note = [], str(e)
-            note = self.preview_data.update(chars, vals["order"], vals["missing"]) or note
+            details = vals["stroke_colours"] != "plain" or vals["stroke_numbers"]
+            note = self.preview_data.update(chars, vals["order"], vals["missing"], details) or note
             entries = self.preview_data.entries
             self.char_count.config(text=f"{len(chars)} characters")
         pages = max(1, math.ceil(len(entries) / per_page)) if kind != "practice" else max(1, int(float(vals["pages"] or 1)))
@@ -644,7 +651,7 @@ class App(tk.Tk):
         if kind == "dense":
             for i, entry in enumerate(entries):
                 cx, cy = layout.cell_center(*layout.cell_at(i))
-                self.draw_glyph(entry, cx, cy, layout.cell, glyphs, X, Y, s, shade=glyphs.shade)
+                self.draw_glyph(entry, cx, cy, layout.cell, glyphs, X, Y, s, shade=glyphs.shade, model=True)
         elif kind == "rows":
             traces = min(rows.traces, layout.columns - 1)
             for r, entry in enumerate(entries):
@@ -652,7 +659,9 @@ class App(tk.Tk):
                     self.draw_band(entry, layout, r, rows, glyphs, X, Y, s)
                 for col in range(1 + traces):
                     cx, cy = layout.cell_center(r, col)
-                    self.draw_glyph(entry, cx, cy, layout.cell, glyphs, X, Y, s, ink=100 if col == 0 else glyphs.trace_ink)
+                    self.draw_glyph(
+                        entry, cx, cy, layout.cell, glyphs, X, Y, s, ink=100 if col == 0 else glyphs.trace_ink, model=col == 0
+                    )
 
         # running head and page number
         text_px = max(6, int(3.4 * s))
@@ -669,19 +678,34 @@ class App(tk.Tk):
             for box in mlayout.boxes(self.v["side"].get()):
                 self.draw_marker(marker_id(page_index, box.corner), box, mlayout.settings.quiet, X, Y, s)
 
-    def draw_glyph(self, entry, cx, cy, cell, glyphs, X, Y, s, ink=100.0, shade=False):
+    def draw_glyph(self, entry, cx, cy, cell, glyphs, X, Y, s, ink=100.0, shade=False, model=False):
         size = cell * glyphs.scale
         if glyphs.source == "strokes" and entry.strokes:
             from copybook.glyphs import shade_inks
 
-            inks = shade_inks(len(entry.strokes), glyphs.shade_step, glyphs.shade_min_ink) if shade else [ink] * len(entry.strokes)
+            n = len(entry.strokes)
+            inks = shade_inks(n, glyphs.shade_step, glyphs.shade_min_ink) if shade else [ink] * n
+            colours = stroke_colours(n, glyphs.colours, entry.groups) if model else None
+            fills = (
+                ["#" + "".join(f"{round(c * 255):02x}" for c in rgb) for rgb in colours]
+                if colours
+                else [ink_to_hex(i) for i in inks]
+            )
             k = size / EM
             left, top = cx - size / 2, cy + size / 2  # em square, y up from its bottom edge
-            for polys, stroke_ink in zip(self.preview_data.outlines(entry, glyphs.align), inks):
+            for polys, fill in zip(self.preview_data.outlines(entry, glyphs.align), fills):
                 for poly in polys:
                     pts = [v for x, y in poly for v in (X(left + x * k), Y(top - y * k))]
                     if len(pts) >= 6:
-                        self.canvas.create_polygon(pts, fill=ink_to_hex(stroke_ink), outline="")
+                        self.canvas.create_polygon(pts, fill=fill, outline="")
+            if model and glyphs.numbers and entry.medians and len(entry.medians) == n:
+                dx, dy = placement(entry.strokes, glyphs.align)
+                r = NUMBER_RADIUS * k * s
+                px = max(5, int(r * 1.1))
+                for i, (x, y) in enumerate(number_positions(entry.strokes, entry.medians, glyphs.align)):
+                    ex, ey = X(left + (x + dx) * k), Y(top - (y + dy) * k)
+                    self.canvas.create_oval(ex - r, ey - r, ex + r, ey + r, fill="white", outline=fills[i])
+                    self.canvas.create_text(ex, ey, text=str(i + 1), font=("Times New Roman", -px, "bold"))
         else:
             px = max(4, int(size * 0.9 * s))
             self.canvas.create_text(X(cx), Y(cy), text=entry.char, fill=ink_to_hex(ink), font=(glyphs.font, -px))

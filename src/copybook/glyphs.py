@@ -8,14 +8,17 @@ cell - too low.
 
 The outlines only use absolute ``M``, ``L``, ``Q`` and ``Z`` commands, so they
 are converted straight into PDF path operators: no Cairo or other native
-library is needed, and fills use DeviceGray, so the output is pure greyscale.
+library is needed, and fills use DeviceGray, so the output is pure greyscale
+unless a colour mode is chosen (``stroke_colours``), which fills with DeviceRGB.
 """
 
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import zlib
+from functools import cache
 from pathlib import Path
 
 EM = 1024.0
@@ -157,6 +160,152 @@ def shade_inks(count: int, step: float, min_ink: float) -> list[float]:
 
 
 # ---------------------------------------------------------------------------
+# Stroke colours and stroke numbers (as in Gendu's handwriting pad)
+# ---------------------------------------------------------------------------
+
+COLOUR_MODES = ("plain", "order", "parts")
+# One hue per component, in order; the first is also the start of the "order" fade.
+PART_HUES = ("E53935", "1E88E5", "43A047", "FB8C00", "8E24AA", "00897B")
+FADE_END = "BDBDBD"  # light grey: the last stroke of the fade, still visible on paper
+PART_FADE = 0.55  # how far the strokes of one component fade toward FADE_END
+
+RGB = tuple[float, float, float]
+
+
+def _hex(colour: str) -> RGB:
+    return tuple(int(colour[i : i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def _to_oklab(rgb: RGB) -> RGB:
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    l = 0.4122214708 * lin[0] + 0.5363325363 * lin[1] + 0.0514459929 * lin[2]
+    m = 0.2119034982 * lin[0] + 0.6806995451 * lin[1] + 0.1073969566 * lin[2]
+    s = 0.0883024619 * lin[0] + 0.2817188376 * lin[1] + 0.6299787005 * lin[2]
+    l, m, s = (math.copysign(abs(v) ** (1 / 3), v) for v in (l, m, s))
+    return (
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    )
+
+
+def _from_oklab(lab: RGB) -> RGB:
+    L, a, b = lab
+    l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    lin = (
+        4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    )
+    out = [12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055 for c in lin]
+    return tuple(round(min(1.0, max(0.0, c)), 3) for c in out)
+
+
+def _lerp(start: str, stop: str, t: float) -> RGB:
+    """Colour between two hex colours, mixed in Oklab as Compose's ``lerp`` does."""
+    a, b = _to_oklab(_hex(start)), _to_oklab(_hex(stop))
+    return _from_oklab(tuple(x + (y - x) * t for x, y in zip(a, b)))
+
+
+def stroke_colours(count: int, mode: str, groups: tuple[int, ...] | None = None) -> tuple[RGB, ...] | None:
+    """RGB (0-1) per stroke for a colour mode; None for "plain" (keep the ink levels).
+
+    * order: red for the first stroke fading to light grey for the last.
+    * parts: one hue per top-level component (``groups`` gives each stroke's
+      component, -1 for none), fading a little within the component by order.
+      Without component data every stroke counts as one component.
+    """
+    if mode == "plain" or count == 0:
+        return None
+    if mode == "order":
+        return tuple(_lerp(PART_HUES[0], FADE_END, i / (count - 1) if count > 1 else 0.0) for i in range(count))
+    if mode != "parts":
+        raise ValueError(f"unknown colour mode {mode!r}")
+    groups = tuple(max(0, g) for g in (groups or ()))
+    if len(groups) != count:
+        groups = (0,) * count
+    order = list(dict.fromkeys(groups))
+    colours = []
+    for i, g in enumerate(groups):
+        members = [j for j, h in enumerate(groups) if h == g]
+        k = members.index(i)
+        fade = PART_FADE * k / (len(members) - 1) if len(members) > 1 else 0.0
+        colours.append(_lerp(PART_HUES[order.index(g) % len(PART_HUES)], FADE_END, fade))
+    return tuple(colours)
+
+
+NUMBER_RADIUS = 90.0  # source units: the circle round a stroke number (the em is 1024)
+NUMBER_GAP = 1.375  # the circle's centre sits this many radii before the stroke's start
+NUMBER_LINE = 8.0  # circle outline width, source units
+
+
+def number_positions(strokes: tuple[str, ...], medians, align: str) -> tuple[tuple[float, float], ...]:
+    """Where each stroke's number goes, in source units: just before the stroke's start,
+    back along its first median segment, kept inside the em square."""
+    dx, dy = placement(strokes, align)
+    r, back = NUMBER_RADIUS, NUMBER_RADIUS * NUMBER_GAP
+    out = []
+    for line in medians:
+        (ax, ay), (bx, by) = line[0], line[1] if len(line) > 1 else line[0]
+        d = math.hypot(bx - ax, by - ay) or 1.0
+        x, y = ax - (bx - ax) / d * back, ay - (by - ay) / d * back
+        x = min(max(x + dx, r), EM - r) - dx
+        y = min(max(y + dy, r), EM - r) - dy
+        out.append((round(x, 1), round(y, 1)))
+    return tuple(out)
+
+
+@cache
+def _digits():
+    """Latin Modern bold digits: outline, advance and height, in font units."""
+    from copybook.fonts import LM_BOLD_12, latin_modern
+
+    font = latin_modern(LM_BOLD_12)
+    digits = {}
+    for ch in "0123456789":
+        g = font.glyph(ch)
+        digits[ch] = (font.outline(g), font.advance(g))
+    height = font.bounds(font.glyph("0"))[3]
+    return digits, height
+
+
+def _circle(r: float) -> str:
+    k = 0.5523 * r
+    return (
+        f"{_num(r)} 0 m {_num(r)} {_num(k)} {_num(k)} {_num(r)} 0 {_num(r)} c "
+        f"{_num(-k)} {_num(r)} {_num(-r)} {_num(k)} {_num(-r)} 0 c "
+        f"{_num(-r)} {_num(-k)} {_num(-k)} {_num(-r)} 0 {_num(-r)} c "
+        f"{_num(k)} {_num(-r)} {_num(r)} {_num(-k)} {_num(r)} 0 c h"
+    )
+
+
+def _colour(paint: float | RGB, stroke: bool = False) -> str:
+    if isinstance(paint, tuple):
+        return " ".join(f"{c:.3f}" for c in paint) + (" RG" if stroke else " rg")
+    return f"{1 - paint / 100:.3f}" + (" G" if stroke else " g")
+
+
+def number_content(label: str, x: float, y: float, paint: float | RGB) -> str:
+    """A stroke number at (x, y): white disc, outline in the stroke's colour, black digits."""
+    digits, height = _digits()
+    r = NUMBER_RADIUS
+    scale = 0.8 * r / height
+    width = sum(digits[c][1] for c in label)
+    scale = min(scale, 1.5 * r / width)
+    parts = [f"q 1 0 0 1 {_num(x)} {_num(y)} cm", f"1 g {_circle(r)} f", f"{_colour(paint, True)} {_num(NUMBER_LINE)} w {_circle(r - NUMBER_LINE / 2)} S"]
+    pen = -width / 2
+    parts.append(f"0 g q {scale:.4f} 0 0 {scale:.4f} 0 {_num(-scale * height / 2)} cm")
+    for c in label:
+        outline, advance = digits[c]
+        parts.append(f"q 1 0 0 1 {_num(pen)} 0 cm\n{outline}\nf Q")
+        pen += advance
+    parts.append("Q Q")
+    return "\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
 # PDF output
 # ---------------------------------------------------------------------------
 
@@ -185,23 +334,30 @@ def minimal_pdf(width: float, height: float, content: str) -> bytes:
     return bytes(out)
 
 
-def _strokes_content(strokes, inks, dx: float, dy: float) -> str:
+def _strokes_content(strokes, inks, dx: float, dy: float, colours=None, numbers=None) -> str:
     parts = [f"q 1 0 0 1 {_num(dx)} {_num(dy)} cm"]
-    for d, ink in zip(strokes, inks):
-        parts.append(f"{1 - ink / 100:.3f} g\n{path_operators(d)}\nf")
+    paints = colours if colours is not None else inks
+    for d, paint in zip(strokes, paints):
+        parts.append(f"{_colour(paint)}\n{path_operators(d)}\nf")
+    for i, (x, y) in enumerate(numbers or ()):
+        parts.append(number_content(str(i + 1), x, y, paints[i]))
     parts.append("Q")
     return "\n".join(parts)
 
 
-def glyph_content(strokes: tuple[str, ...], align: str, inks: list[float]) -> str:
-    """Drawing of one character in source units on a 1024 x 1024 page (PDF, y up)."""
+def glyph_content(strokes: tuple[str, ...], align: str, inks: list[float], colours=None, numbers=None) -> str:
+    """Drawing of one character in source units on a 1024 x 1024 page (PDF, y up).
+
+    ``colours`` (RGB per stroke) replaces the ink levels; ``numbers`` gives the
+    position of each stroke's number (see :func:`number_positions`).
+    """
     dx, dy = placement(strokes, align)
-    return _strokes_content(strokes, inks, dx, dy)
+    return _strokes_content(strokes, inks, dx, dy, colours, numbers)
 
 
-def glyph_pdf(strokes: tuple[str, ...], align: str, inks: list[float]) -> bytes:
+def glyph_pdf(strokes: tuple[str, ...], align: str, inks: list[float], colours=None, numbers=None) -> bytes:
     """One character, one ink level (0-100) per stroke."""
-    return minimal_pdf(EM, EM, glyph_content(strokes, align, inks))
+    return minimal_pdf(EM, EM, glyph_content(strokes, align, inks, colours, numbers))
 
 
 def stroke_order_content(strokes: tuple[str, ...], align: str, previous_ink: float = 30.0) -> tuple[float, str]:
@@ -245,7 +401,8 @@ class GlyphCache:
 
     def glyph_file(self, glyph) -> Path:
         """The PDF for a :class:`copybook.display.StrokeGlyph`."""
-        return self._store(glyph.char, glyph.kind, glyph_pdf(glyph.strokes, self.align, list(glyph.inks)))
+        pdf = glyph_pdf(glyph.strokes, self.align, list(glyph.inks), glyph.colours, glyph.numbers)
+        return self._store(glyph.char, glyph.kind, pdf)
 
     def solid(self, char: str, strokes: tuple[str, ...], ink: float = 100.0) -> Path:
         kind = "solid" if ink >= 100 else f"ink{ink:g}"

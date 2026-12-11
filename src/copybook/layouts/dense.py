@@ -80,7 +80,7 @@ def dense_document(
             if i < len(page_entries):
                 entry = page_entries[i]
                 cx, cy = layout.cell_center(row, col)
-                commands.append(painter.glyph(entry, cx, cy, layout.cell, shade=glyphs.shade))
+                commands.append(painter.glyph(entry, cx, cy, layout.cell, shade=glyphs.shade, model=True))
                 cells.append(cell_record(layout, row, col, entry.char, entry.reading, ink=100))
             else:
                 cells.append(cell_record(layout, row, col))

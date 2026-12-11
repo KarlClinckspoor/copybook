@@ -242,7 +242,7 @@ class _Painter:
         self.ops.append("[] 0 d")
 
     def stroke_glyph(self, item: StrokeGlyph) -> None:
-        name = self.forms.strokes(glyph_content(item.strokes, item.align, list(item.inks)))
+        name = self.forms.strokes(glyph_content(item.strokes, item.align, list(item.inks), item.colours, item.numbers))
         size = _r(item.size) * MM
         s = size / (EM * PDF_SCALE)
         self.place_form(name, s, s, self.X(_r(item.cx)) - size / 2, self.Y(_r(item.cy)) - size / 2)

@@ -11,7 +11,7 @@ from pathlib import Path
 from copybook.display import FontGlyph, IndexBlock, IndexEntry, QRCode, StrokeGlyph, StrokeOrder, TextLine
 from copybook.entries import Entry
 from copybook.geometry import Grid
-from copybook.glyphs import GlyphCache, shade_inks
+from copybook.glyphs import GlyphCache, number_positions, shade_inks, stroke_colours
 from copybook.settings import GlyphSettings
 from copybook.tex import INDEX_PREAMBLE, index_tex  # noqa: F401 - INDEX_PREAMBLE re-exported
 
@@ -38,18 +38,32 @@ class GlyphPainter:
         rel = Path(os.path.relpath(path.resolve(), self.build_dir.resolve())).as_posix()
         return f"\\includegraphics[{options}]{{{rel}}}"
 
-    def glyph(self, entry: Entry, cx: float, cy: float, cell: float, ink: float = 100.0, shade: bool = False):
-        """A character centred on (cx, cy) in a cell of side ``cell``."""
-        size = cell * self.settings.scale
+    def glyph(
+        self, entry: Entry, cx: float, cy: float, cell: float, ink: float = 100.0, shade: bool = False, model: bool = False
+    ):
+        """A character centred on (cx, cy) in a cell of side ``cell``.
+
+        A ``model`` character (the one to copy, not a tracing copy) takes the
+        stroke colours and numbers when they are switched on; a colour mode
+        replaces the shading.
+        """
+        s = self.settings
+        size = cell * s.scale
         if not self._uses_strokes(entry):
             return FontGlyph(entry.char, cx, cy, size * _FONT_SIZE, ink)
         n = len(entry.strokes)
-        if shade:
-            s = self.settings
+        colours = stroke_colours(n, s.colours, entry.groups) if model else None
+        if colours is not None:
+            inks, kind = (ink,) * n, s.colours
+        elif shade:
             inks, kind = tuple(shade_inks(n, s.shade_step, s.shade_min_ink)), "shaded"
         else:
             inks, kind = (ink,) * n, ("solid" if ink >= 100 else f"ink{ink:g}")
-        return StrokeGlyph(entry.char, entry.strokes, inks, kind, self.settings.align, cx, cy, size)
+        numbers = None
+        if model and s.numbers and entry.medians and len(entry.medians) == n:
+            numbers = number_positions(entry.strokes, entry.medians, s.align)
+            kind += "-numbered"
+        return StrokeGlyph(entry.char, entry.strokes, inks, kind, s.align, cx, cy, size, colours, numbers)
 
     def stroke_order(self, entry: Entry, height: float, max_width: float) -> StrokeOrder | None:
         """Stroke-by-stroke build-up strip (None without stroke data)."""

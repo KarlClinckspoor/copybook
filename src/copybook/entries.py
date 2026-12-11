@@ -14,6 +14,9 @@ class Entry:
     char: str
     readings: str  # every reading, tone-marked, space separated; "" if unknown
     strokes: tuple[str, ...] | None  # stroke outlines, None if Make Me a Hanzi lacks the character
+    # Only looked up for stroke colours and numbers (``details``):
+    medians: tuple | None = None  # per stroke, the points along its centre line
+    groups: tuple[int, ...] | None = None  # per stroke, its top-level component (-1: none)
 
     @property
     def reading(self) -> str:
@@ -42,8 +45,14 @@ def warn(message: str) -> None:
     print(f"warning: {message}", file=sys.stderr)
 
 
-def build_entries(chars: list[str], data: HanziData, order: str = "pinyin", missing: str = "warn") -> list[Entry]:
-    """Look up every character; apply the missing-reading policy and the order."""
+def build_entries(
+    chars: list[str], data: HanziData, order: str = "pinyin", missing: str = "warn", details: bool = False
+) -> list[Entry]:
+    """Look up every character; apply the missing-reading policy and the order.
+
+    ``details`` also looks up stroke medians and components, which the stroke
+    colours and numbers need.
+    """
     entries: list[Entry] = []
     no_graphics: list[str] = []
 
@@ -60,7 +69,10 @@ def build_entries(chars: list[str], data: HanziData, order: str = "pinyin", miss
         strokes = data.strokes(ch)
         if strokes is None:
             no_graphics.append(ch)
-        entries.append(Entry(ch, readings, strokes))
+        if details and strokes is not None:
+            entries.append(Entry(ch, readings, strokes, data.medians(ch), data.groups(ch)))
+        else:
+            entries.append(Entry(ch, readings, strokes))
 
     if no_graphics:
         warn(

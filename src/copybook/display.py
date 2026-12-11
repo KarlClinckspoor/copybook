@@ -3,7 +3,8 @@
 Layouts describe pages with these items; :mod:`copybook.tex` turns them into
 TikZ for XeLaTeX and :mod:`copybook.pdf` draws them straight into a PDF.
 Coordinates are millimetres from the top-left corner of the page, y down,
-as in :mod:`copybook.geometry`. Ink is a percentage (100 = black).
+as in :mod:`copybook.geometry`. Ink is a percentage (100 = black); stroke
+glyphs can also carry RGB colours (the colour modes).
 """
 
 from __future__ import annotations
@@ -25,11 +26,13 @@ class StrokeGlyph:
     char: str
     strokes: tuple[str, ...]
     inks: tuple[float, ...]  # one ink level per stroke
-    kind: str  # cache name: "solid", "ink18", "shaded"
+    kind: str  # cache name: "solid", "ink18", "shaded", "parts", ...
     align: str
     cx: float
     cy: float
     size: float
+    colours: tuple[tuple[float, float, float], ...] | None = None  # RGB per stroke, replaces the inks
+    numbers: tuple[tuple[float, float], ...] | None = None  # where each stroke's number goes (source units)
 
 
 @dataclass(frozen=True)

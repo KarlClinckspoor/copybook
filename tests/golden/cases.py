@@ -48,12 +48,18 @@ CASES = [
                                "--align", "center", "--no-markers"), font_pages=(1,)),
     Case("dense-font-glyphs", ("dense", "--chars", TEXT[:24], "--glyphs", "font", "--no-markers"),
          text_pages=(1, 2), font_pages=(3,)),
+    Case("dense-parts-numbers", ("dense", "--chars", TEXT[:20], "--order", "input", "--no-index", "--cell", "25",
+                                 "--stroke-colours", "parts", "--stroke-numbers", "--no-markers")),
+    Case("dense-order-shade", ("dense", "--chars", TEXT[:12], "--order", "input", "--no-index",
+                               "--stroke-colours", "order", "--shade-strokes", "--align", "center", "--no-markers")),
     Case("dense-index-long", ("dense", "--chars", SAME_READINGS + TEXT, "--paper", "a6", "--index-columns", "3",
                               "--cell", "20", "--no-markers"), text_pages=(1, 2)),
     # (c) rows copybook
     Case("rows", ("rows", "--chars", TEXT[:12], "--no-markers"), text_pages=(1, 2)),
     Case("rows-markers", ("rows", "--chars", TEXT[:8], "--traces", "0", "--band", "0", "--book-id", "cafe01"),
          text_pages=(1, 2)),
+    Case("rows-parts-numbers", ("rows", "--chars", TEXT[:8], "--stroke-colours", "parts", "--stroke-numbers",
+                                "--no-markers", "--no-index")),
     Case("rows-no-stroke-order", ("rows", "--chars", TEXT[:8], "--no-stroke-order", "--no-markers", "--no-index")),
 ]
 
