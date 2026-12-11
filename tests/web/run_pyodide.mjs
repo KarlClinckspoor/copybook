@@ -5,6 +5,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { pathToFileURL } from "node:url";
 
 const [site, out] = process.argv.slice(2).map((p) => path.resolve(p));
@@ -21,13 +22,20 @@ for (const [family, base] of Object.entries(manifest.fonts)) {
   web.use_font_pieces(family, fs.readFileSync(path.join(dir, "index.json"), "utf8"),
     (file) => new Uint8Array(fs.readFileSync(path.join(dir, file))));
 }
+web.use_data_shards(fs.readFileSync(path.join(site, manifest.data, "index.json"), "utf8"),
+  (file) => new Uint8Array(fs.readFileSync(path.join(site, manifest.data, file))));
 console.log(`Pyodide and copybook loaded in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 
 const cases = JSON.parse(fs.readFileSync(new URL("./cases.json", import.meta.url), "utf8"));
 let failed = 0;
 for (const c of cases) {
   const t = Date.now();
-  const result = web.build.callKwargs(c.command, JSON.stringify(c.values), manifest.default_font, { book_id: "web001" });
+  let font = c.font ?? manifest.default_font;
+  if (c.own_font) {  // stands in for a font file the user picks: one piece, inflated to a plain TrueType file
+    font = "Your font: test";
+    web.use_font_file(font, new Uint8Array(zlib.inflateSync(fs.readFileSync(path.join(site, c.own_font)))));
+  }
+  const result = web.build.callKwargs(c.command, JSON.stringify(c.values), font, { book_id: "web001" });
   const ok = result.get("ok");
   const dir = path.join(out, c.name);
   fs.mkdirSync(dir, { recursive: true });

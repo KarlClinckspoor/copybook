@@ -11,12 +11,15 @@ look-ups during a build are fast.
 
 from __future__ import annotations
 
+import bisect
 import json
 import sqlite3
 import urllib.request
+import zlib
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Callable
 
 from copybook import CopybookError
 
@@ -210,3 +213,101 @@ class HanziData:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+
+# ---------------------------------------------------------------------------
+# Shards, for the web version
+# ---------------------------------------------------------------------------
+#
+# The browser cannot open the SQLite databases without downloading all of
+# them, so the web build cuts the same data into small JSON pieces by code
+# point. A book downloads only the pieces holding its characters.
+
+
+def _graphics_rows(jsonl: Path):
+    for obj in _iter_jsonl(jsonl):
+        ch = obj.get("character")
+        if isinstance(ch, str) and len(ch) == 1 and isinstance(obj.get("strokes"), list) and obj["strokes"]:
+            yield ch, obj["strokes"]
+
+
+def write_shards(data_dir: Path, out_dir: Path, size: int = 200) -> int:
+    """Write zlib-compressed JSON shards and ``index.json``; return the shard count.
+
+    Each shard maps a character to ``[readings or null, strokes or null]``
+    with exactly the values the SQLite databases give back.
+    """
+    readings: dict[str, str] = {}
+    for obj in _iter_jsonl(DICTIONARY.jsonl(data_dir)):
+        ch, value = obj.get("character"), _reading(obj)
+        if isinstance(ch, str) and len(ch) == 1 and value:
+            readings[ch] = value
+    strokes = dict(_graphics_rows(GRAPHICS.jsonl(data_dir)))
+    chars = sorted(set(readings) | set(strokes))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ranges = []
+    for n, start in enumerate(range(0, len(chars), size)):
+        part = chars[start:start + size]
+        body = {ch: [readings.get(ch), strokes.get(ch)] for ch in part}
+        name = f"{n:03d}.json.z"
+        data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+        (out_dir / name).write_bytes(zlib.compress(data, 9))
+        ranges.append([ord(part[0]), ord(part[-1]), name])
+    (out_dir / "index.json").write_text(json.dumps({"ranges": ranges}))
+    return len(ranges)
+
+
+class ShardedHanziData:
+    """The same queries as :class:`HanziData`, answered from shards.
+
+    ``index`` is the parsed ``index.json``; ``load(name)`` returns a shard's bytes.
+    """
+
+    def __init__(self, index: dict, load: Callable[[str], bytes]):
+        self._ranges = sorted(index["ranges"])
+        self._firsts = [r[0] for r in self._ranges]
+        self._load = load
+        self._shards: dict[str, dict] = {}
+
+    def _entry(self, char: str):
+        if len(char) != 1:
+            return None
+        cp = ord(char)
+        i = bisect.bisect_right(self._firsts, cp) - 1
+        if i < 0 or cp > self._ranges[i][1]:
+            return None
+        name = self._ranges[i][2]
+        if name not in self._shards:
+            self._shards[name] = json.loads(zlib.decompress(self._load(name)))
+        return self._shards[name].get(char)
+
+    def readings(self, char: str) -> str | None:
+        entry = self._entry(char)
+        return entry[0] if entry else None
+
+    def strokes(self, char: str) -> tuple[str, ...] | None:
+        entry = self._entry(char)
+        return tuple(entry[1]) if entry and entry[1] else None
+
+    def close(self) -> None:
+        pass
+
+    def __enter__(self) -> ShardedHanziData:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        pass
+
+
+_REGISTERED_DATA: ShardedHanziData | None = None
+
+
+def register_data(source: ShardedHanziData | None) -> None:
+    """Answer every later look-up from ``source`` instead of the databases (web version)."""
+    global _REGISTERED_DATA
+    _REGISTERED_DATA = source
+
+
+def open_data(data_dir: Path = DEFAULT_DATA_DIR):
+    """The registered data source if there is one, otherwise the SQLite databases."""
+    return _REGISTERED_DATA if _REGISTERED_DATA is not None else HanziData(data_dir)

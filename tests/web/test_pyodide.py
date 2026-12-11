@@ -8,11 +8,13 @@ import json
 import os
 import shutil
 import subprocess
+import zlib
 from pathlib import Path
 
 import pytest
 
 from copybook import web
+from copybook.data import register_data
 
 HERE = Path(__file__).parent
 SITE = Path(os.environ.get("COPYBOOK_SITE", "_site"))
@@ -23,12 +25,24 @@ pytestmark = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def _forget_shards():
+    yield
+    register_data(None)
+
+
 def native(case: dict, manifest: dict) -> dict[str, bytes]:
     for family, base in manifest["fonts"].items():
         folder = SITE / base
         web.use_font_pieces(family, (folder / "index.json").read_text(encoding="utf-8"),
                             lambda file, folder=folder: (folder / file).read_bytes())
-    result = web.build(case["command"], json.dumps(case["values"]), manifest["default_font"], book_id="web001")
+    data = SITE / manifest["data"]
+    web.use_data_shards((data / "index.json").read_text(encoding="utf-8"), lambda file: (data / file).read_bytes())
+    font = case.get("font", manifest["default_font"])
+    if "own_font" in case:
+        font = "Your font: test"
+        web.use_font_file(font, zlib.decompress((SITE / case["own_font"]).read_bytes()))
+    result = web.build(case["command"], json.dumps(case["values"]), font, book_id="web001")
     assert result["ok"], result["log"]
     return result["files"]
 
