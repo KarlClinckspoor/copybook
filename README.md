@@ -152,6 +152,10 @@ python -m http.server -d _site 8000        # then open http://localhost:8000
 node tests/web/run_pyodide.mjs _site out   # build test cases in Pyodide under Node
 ```
 
+`.github/workflows/pages.yml` builds the site and publishes it on GitHub Pages on every push to
+`main`. To switch it on, choose **GitHub Actions** as the source under *Settings → Pages*; the
+page then appears at `https://<owner>.github.io/copybook/`.
+
 ### Characters you have studied
 
 ```bash
