@@ -117,6 +117,7 @@ class _Forms:
         self.names: dict[str, str] = {}  # key -> resource name
         self.refs: dict[str, int] = {}  # resource name -> object number
         self.font_ids: dict[int, int] = {}
+        self._fonts: list = []  # keeps fonts alive so their ids stay unique
 
     def form(self, key: str, bbox: tuple, content: str, prefix: str) -> str:
         name = self.names.get(key)
@@ -139,7 +140,10 @@ class _Forms:
         bounds = font.bounds(glyph)
         if bounds is None:
             return None
-        fid = self.font_ids.setdefault(id(font), len(self.font_ids))
+        if id(font) not in self.font_ids:
+            self.font_ids[id(font)] = len(self.font_ids)
+            self._fonts.append(font)
+        fid = self.font_ids[id(font)]
         return self.form(f"g{fid}/{glyph}", bounds, font.outline(glyph) + "\nf", "G")
 
     def resources(self) -> int:
@@ -434,8 +438,8 @@ def _sheets(doc: Document, shaper: TextShaper) -> list[_Sheet]:
     return sheets
 
 
-def render_pdf(doc: Document, cjk: Font) -> bytes:
-    """The whole document as PDF bytes."""
+def render_pdf(doc: Document, cjk) -> bytes:
+    """The whole document as PDF bytes. ``cjk``: see :class:`copybook.fonts.TextShaper`."""
     writer = _Writer()
     forms = _Forms(writer)
     shaper = TextShaper(cjk)

@@ -133,6 +133,20 @@ differ by a fraction of a millimetre. Page text uses the bundled Latin Modern fo
 font from `--font`, which must be a font file here (or an installed font the tool can find).
 This is the engine the planned web version runs in the browser. XeLaTeX stays the default.
 
+### Web version
+
+`web/` is a static page that runs copybook in the browser with
+[Pyodide](https://pyodide.org) and the PDF engine above. Nothing is uploaded: the PDF is made
+on your computer. Page markers, the cover QR code and the geometry sidecar are off unless you
+switch them on. Chinese text uses LXGW WenKai (SIL Open Font License), cut into small pieces so
+a book only downloads the characters it prints.
+
+```bash
+uv run python tools/build_web.py           # assemble the site in _site/ (downloads are pinned and cached)
+python -m http.server -d _site 8000        # then open http://localhost:8000
+node tests/web/run_pyodide.mjs _site out   # build test cases in Pyodide under Node
+```
+
 ### Characters you have studied
 
 ```bash
@@ -166,8 +180,11 @@ src/copybook/
   imposition.py   A4 booklet imposition
   markers.py      ArUco markers, book QR code, geometry sidecar
   learned.py      progress export to character list
+  web.py          bridge between the web page and copybook (runs in Pyodide)
   layouts/        practice, dense and rows layouts, plus the shared index
 tests/
+web/              the web page, its script and the Pyodide worker
+tools/build_web.py  assembles the static site (Pyodide, wheels, font pieces)
 docs/manual.md    user manual
 examples/         example commands and a sample text
 input/            your character lists

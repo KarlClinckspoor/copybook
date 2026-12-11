@@ -1,0 +1,7 @@
+[
+  {"name": "practice-default", "command": "practice", "values": {"pages": 2}},
+  {"name": "practice-markers-numbers", "command": "practice",
+   "values": {"pages": 3, "pattern": "hui", "cell": 12, "page_numbers": true, "no_markers": false, "title": "楷书练习 Kaishu"}},
+  {"name": "practice-a4-booklet", "command": "practice",
+   "values": {"pages": 4, "paper": "a5", "pattern": "tian", "fit": "fill", "impose": true}}
+]
