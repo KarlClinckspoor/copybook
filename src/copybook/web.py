@@ -39,7 +39,7 @@ _WEB_OFF = {"no_markers"}
 
 _LABELS = {
     "no_markers": "Page markers, cover and sidecar for the calligraphy checker",
-    "no_book_qr": "Cover page with the book QR code",
+    "no_book_qr": "Cover page with the book QR code (needs page markers)",
     "no_index": "Index",
     "no_stroke_order": "Stroke-order strip",
     "impose": "Also make an A4 booklet",
@@ -84,7 +84,8 @@ def form(command: str) -> str:
             }
             if isinstance(action, argparse._StoreTrueAction):  # noqa: SLF001
                 if action.dest.startswith("no_"):
-                    field.update(kind="check", invert=True, default=action.dest not in _WEB_OFF)
+                    # the CLI's help describes the "no" switch, which reads backwards next to a box
+                    field.update(kind="check", invert=True, default=action.dest not in _WEB_OFF, help="")
                     field["label"] = _LABELS.get(action.dest, action.dest[3:].replace("_", " ").capitalize())
                 else:
                     field.update(kind="check", invert=False, default=False)
@@ -99,6 +100,7 @@ def form(command: str) -> str:
             fields.append(field)
         if fields:
             title = group.title if group.title not in ("options", "optional arguments") else command
+            title = title[:1].upper() + title[1:]
             groups.append({"title": title, "fields": fields})
     return json.dumps({"command": command, "groups": groups}, ensure_ascii=False)
 

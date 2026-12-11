@@ -227,7 +227,9 @@ function renderCommands() {
 
 
 function showFiles(files) {
-  for (const old of urls.splice(0)) URL.revokeObjectURL(old);
+  // Free the last build's files once the preview has moved on to the new one.
+  const stale = urls.splice(0);
+  setTimeout(() => stale.forEach((u) => URL.revokeObjectURL(u)), 5000);
   const list = $("downloads");
   list.replaceChildren();
   let first = null;
